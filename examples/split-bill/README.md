@@ -12,7 +12,7 @@ Expect `334 333 333` and three passing tests. Run `/agentwhale:init` in Claude C
 
 ## Rehearse a change
 
-Use the [role commands](../../README.md#run-the-team) in separate sessions. For this local exercise tell each role to draft its output in chat, avoid remote writes and stop at any unmet prerequisite. The following handoffs illustrate a proposed feature.
+Use the [role commands](../../docs/workflow.md#role-commands) in separate sessions. For this local exercise tell each role to draft its output in chat, avoid remote writes and stop at any unmet prerequisite. The following handoffs illustrate a proposed feature.
 
 | Role | Request | Evidence to look for |
 |---|---|---|

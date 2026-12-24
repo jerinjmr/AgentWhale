@@ -1,6 +1,39 @@
 # Client setup and handoffs
 
-Use the [quick start](../README.md#install) for the default branch. Each plugin runs independently. Only Codex installs additional worker definitions in the target project.
+Each plugin runs independently. Only Codex installs additional worker definitions in the target project.
+
+## Install from GitHub
+
+These commands install from the default branch. To test an unmerged branch, use the [local installation steps](#local-installation). Run the commands for your client in a terminal. For GitHub operations, authenticate the GitHub CLI with `gh auth login`.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add jerinjmr/AgentWhale
+claude plugin install agentwhale@jerinjmr
+```
+
+### Codex
+
+```sh
+codex plugin marketplace add jerinjmr/AgentWhale
+codex plugin add agentwhale@jerinjmr
+```
+
+### Grok Build (Cursor)
+
+Follow the [local installation guide](#grok-build-editor) to copy the **contents** of [plugins/cursor](../plugins/cursor) into a new `~/.cursor/plugins/local/agentwhale/` directory. Include the hidden `.cursor-plugin` folder. [Reload the editor](https://docs.grok.com/build/agents-window/plugins) with local plugin imports enabled.
+
+### GitHub Copilot
+
+```sh
+copilot plugin marketplace add jerinjmr/AgentWhale
+copilot plugin install agentwhale@jerinjmr
+```
+
+For VS Code, see [client setup and troubleshooting](#github-copilot-setup).
+
+After installation, restart your client and [initialize your project](../README.md#start-a-project).
 
 ## Local installation
 
@@ -24,7 +57,7 @@ python -c "from pathlib import Path; from shutil import copytree; copytree('plug
 
 If you downloaded the Cursor ZIP, extract it there instead. Verify that `agentwhale/.cursor-plugin/plugin.json` is present. Reload the editor with local plugin imports enabled. Request the `agentwhale-init` skill in chat. This integration targets the [Grok Build editor](https://docs.grok.com/build/agents-window/plugins). The separate Grok terminal client has different discovery rules.
 
-### GitHub Copilot
+### GitHub Copilot setup
 
 Run `copilot plugin list` to confirm the installed version. In VS Code, open the [Agent Customizations editor](https://code.visualstudio.com/docs/copilot/customization/agent-plugins), choose **Install Plugin from Source**, and select the full local path to `plugins/copilot` or the extracted Copilot ZIP. Select the folder containing `plugin.json`. Reload and check the available agents. Your organization's policy may restrict plugins.
 
