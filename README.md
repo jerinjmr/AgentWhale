@@ -1,6 +1,6 @@
 ![AgentWhale](assets/banner.png)
 
-# AgentWhale
+# <img src="assets/logo.svg" alt="" width="44" height="44" align="center"> AgentWhale
 
 AgentWhale brings seven AI teammates to your GitHub project through Claude Code and OpenAI Codex. They turn a feature idea into a plan, implement it in isolated worktrees, and review and test each change before release. You decide what to build, merge pull requests, and approve releases.
 
