@@ -7,7 +7,7 @@
     {
       "name": "agentwhale",
       "source": "./claude-code",
-      "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release."
+      "description": "Plan, implement, review and release GitHub changes with seven AI teammates."
     }
   ],
   "metadata": {

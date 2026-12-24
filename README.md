@@ -6,12 +6,7 @@ AgentWhale brings seven AI teammates to your GitHub project through Claude Code 
 
 ## Install
 
-Use Python 3.11+, Git, an authenticated GitHub CLI and one or both agent CLIs. Clone the repository once for the shared setup and optional budget launcher. Then install the plugin for your tool from GitHub.
-
-```sh
-git clone https://github.com/jerinjmr/AgentWhale.git
-cd AgentWhale
-```
+Install from GitHub with your preferred client. Setup runs locally with Git and Python 3.11+. For issues, pull requests and CI checks, authenticate the GitHub CLI with `gh auth login`.
 
 **Claude Code**
 
@@ -31,15 +26,18 @@ Restart the client after installing. To test a local checkout, run the same comm
 
 ## Start a project
 
-From the software project's Git repository, run the setup script from your clone. Substitute its actual path. Choose `claude`, `codex` or `both`. Replace `test` with a GitHub Actions job name that runs on PRs and default branch pushes. Repeat `--check` for each required job.
+Open your project's Git repository in the client. Use the setup command for that client. Replace `test` with the exact GitHub Actions job names that run on pull requests and default branch pushes.
 
-```sh
-python ../AgentWhale/agentwhale.py init both --check test
-```
+| Client | In-session request |
+|---|---|
+| Claude Code | `/agentwhale:init Use the test CI job` |
+| Codex | `$agentwhale-init Use the test CI job` |
+
+Setup is a utility shared by the seven roles. Each plugin includes the required files. If you use both clients, run both commands in the same project. The second run preserves your edits. For a local walkthrough, try [Split Bill](examples/split-bill).
 
 1. Review `.agentwhale/project.md` and fill in the project name and known constraints. Leave undecided facts as TBD. See the [invoice example](examples/invoice-app.md).
 2. Check `.agentwhale/checks.json`, the [team rules](templates/TEAM.md), and the generated files. Setup preserves existing files and appends missing worktree ignore entries. For Codex it installs three project workers in `.codex/agents/`. Review them before trusting the project.
-3. In a repository with a GitHub remote, use `python ../AgentWhale/agentwhale.py labels` to create missing labels. Commit the reviewed files before starting workers. Configure [owner review and CI](docs/operations.md#protect-the-default-branch) before delegating writes.
+3. In a repository with a GitHub remote, use `python .agentwhale/agentwhale.py labels` to create missing labels. Commit the reviewed files before starting workers. Configure [owner review and CI](docs/operations.md#protect-the-default-branch) before delegating writes.
 4. Start with PM for a new product or Architect for an existing codebase. Use fresh sessions for handoffs. Interactive sessions are unmetered by AgentWhale. See [budgeted runs](docs/operations.md#budgeted-runs) before automating work.
 
 ## Run the team
@@ -64,5 +62,8 @@ Merge the PRD and apply `approved` to accepted stories. Merge the design before 
 - [Templates](templates) supply common project rules and GitHub checks.
 - [Operations](docs/operations.md) covers branch protection, cost limits, release checks and upgrades.
 - [Contributing and publishing](CONTRIBUTING.md) covers local validation and GitHub releases.
+- [Submission checklist](docs/submission.md) covers packaging and directory review.
+
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [Support](https://github.com/jerinjmr/AgentWhale/issues)
 
 Licensed under [MIT](LICENSE).
