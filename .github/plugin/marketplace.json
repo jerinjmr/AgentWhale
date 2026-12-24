@@ -7,10 +7,10 @@
     {
       "name": "agentwhale",
       "source": "./plugins/copilot",
-      "description": "Plan, implement, review and release GitHub changes with seven AI teammates."
+      "description": "An open-source team of AI agents for software engineering."
     }
   ],
   "metadata": {
-    "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release."
+    "description": "An open-source team of AI agents for software engineering."
   }
 }

@@ -2,17 +2,19 @@
 
 # AgentWhale
 
-**Seven AI engineering roles, one GitHub workflow.** Take a feature from a rough idea to a reviewed pull request with Claude Code, Codex, Grok Build (Cursor), or GitHub Copilot.
+**An open-source team of AI agents for software engineering.**
+
+Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Grok Build (Cursor), or GitHub Copilot.
 
 [Get started](#install) · [Try the demo](examples/split-bill) · [Explore the seven roles](core/roles)
 
 ## Why AgentWhale?
 
 - **Keep context when you switch tools.** Decisions, tasks, and test results stay in your repo, issues, and pull requests.
-- **Get a second opinion.** Reviewer checks the code. QA independently tests the same commit against your requirements.
+- **Get a second opinion.** The Reviewer checks the code. QA tests the same commit against your requirements.
 - **Stay in control.** You approve the scope, merge pull requests, and decide when to ship.
 
-Open source. No AgentWhale account or server required.
+No AgentWhale account or server required.
 
 ## Install
 
