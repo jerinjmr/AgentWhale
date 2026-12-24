@@ -11,14 +11,26 @@ rc:impl rc:test-gap rc:review-miss""".split()
 
 
 def init(root, platform, jobs):
+    if not jobs or not all(isinstance(job, str) and job.strip() for job in jobs):
+        raise SystemExit("Provide a nonempty GitHub Actions job name")
     sources = {".agentwhale/" + name: ROOT / "templates" / name for name in ("TEAM.md", "project.md", "gate.py")}
+    for script in ("agentwhale.py", "budget.py"):
+        sources[".agentwhale/" + script] = ROOT / script
     sources[".agentwhale/LICENSE"] = ROOT / "LICENSE"
     sources["docs/lessons-learned.md"] = ROOT / "docs/lessons-learned.md"
     if platform in ("codex", "both"):
-        for file in (ROOT / "codex/agents").glob("*.toml"):
+        for worker in ("dev", "qa", "reviewer"):
+            file = ROOT / "codex/agents" / (worker + ".toml")
             sources[".codex/agents/" + file.name] = file
     files = {dest: source.read_bytes() for dest, source in sources.items()}
     files[".agentwhale/checks.json"] = (json.dumps(jobs, indent=2) + "\n").encode()
+    # Refuse redirected write targets before creating any files.
+    root = root.resolve()
+    for dest in [*files, ".gitignore"]:
+        path = root / dest
+        if (path.resolve() != path or path.is_symlink()
+                or (path.exists() and (not path.is_file() or path.stat().st_nlink > 1))):
+            raise SystemExit(f"Unsafe target: {path}")
     for dest, data in files.items():
         path = root / dest
         if not path.resolve().is_relative_to(root) or path.is_symlink():
@@ -65,6 +77,8 @@ def main():
     sub.add_parser("protect").add_argument("--apply", action="store_true")
     args = parser.parse_args()
     root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()).resolve()
+    if args.action == "init" and not (ROOT / "templates").is_dir():
+        parser.error("Use the installed setup skill to initialize or upgrade a project")
     if args.action == "init":
         init(root, args.platform, args.check)
     elif args.action == "labels":

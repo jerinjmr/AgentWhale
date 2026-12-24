@@ -1,7 +1,7 @@
 {
   "name": "agentwhale",
-  "version": "0.1.0",
-  "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release.",
+  "version": "0.2.0",
+  "description": "Plan, implement, review and release GitHub changes with seven AI teammates.",
   "author": {
     "name": "jerinjmr"
   },
@@ -10,8 +10,36 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "AgentWhale",
-    "shortDescription": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release.",
+    "shortDescription": "Plan, build and review GitHub changes",
     "developerName": "jerinjmr",
-    "category": "Developer Tools"
-  }
+    "category": "Developer Tools",
+    "longDescription": "Coordinate seven engineering roles from the first product interview to a verified release. Set up a local Git repository, plan tasks, implement changes in worktrees, and review pull requests with separate QA and code review. Requires Python 3.11+, Git and the GitHub CLI.",
+    "websiteURL": "https://github.com/jerinjmr/AgentWhale",
+    "supportURL": "https://github.com/jerinjmr/AgentWhale/issues",
+    "privacyPolicyURL": "https://github.com/jerinjmr/AgentWhale/blob/main/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/jerinjmr/AgentWhale/blob/main/TERMS.md",
+    "brandColor": "#072039",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/logo.png",
+    "capabilities": [
+      "Read",
+      "Write",
+      "Interactive"
+    ],
+    "defaultPrompt": [
+      "Set up AgentWhale in this repository and ask which CI jobs to require.",
+      "Use the PM role to interview me about a feature.",
+      "Use the reviewer to inspect a pull request I choose."
+    ]
+  },
+  "homepage": "https://github.com/jerinjmr/AgentWhale",
+  "keywords": [
+    "github",
+    "code-review",
+    "multi-agent",
+    "software-engineering",
+    "testing"
+  ],
+  "requires_local_executor": true,
+  "onboardingSkill": "./skills/agentwhale-init/SKILL.md"
 }
