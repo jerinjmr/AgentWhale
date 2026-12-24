@@ -1,7 +1,7 @@
 {
   "name": "agentwhale",
   "version": "0.3.0",
-  "description": "Plan, implement, review and release GitHub changes with seven AI teammates.",
+  "description": "An open-source team of AI agents for software engineering.",
   "author": {
     "name": "jerinjmr"
   },

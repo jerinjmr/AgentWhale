@@ -2,10 +2,10 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "AgentWhale",
-    "shortDescription": "Plan, build and review GitHub changes",
+    "shortDescription": "Open-source AI team for software engineering",
     "developerName": "jerinjmr",
     "category": "Developer Tools",
-    "longDescription": "Coordinate seven engineering roles from the first product interview to a verified release. Set up a local Git repository, plan tasks, implement changes in worktrees, and review pull requests with separate QA and code review. Requires Python 3.11+, Git and the GitHub CLI.",
+    "longDescription": "An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You decide what to merge and when to release.",
     "websiteURL": "https://github.com/jerinjmr/AgentWhale",
     "supportURL": "https://github.com/jerinjmr/AgentWhale/issues",
     "privacyPolicyURL": "https://github.com/jerinjmr/AgentWhale/blob/main/PRIVACY.md",
