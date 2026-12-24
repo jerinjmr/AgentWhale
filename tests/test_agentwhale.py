@@ -10,15 +10,14 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-import budget
-import agentwhale
-from templates import gate
+from core.scripts import budget, agentwhale
+from core.templates import gate
 
 
 class Packages(unittest.TestCase):
     def test_roles(self):
         roles = set("pm architect tech-lead dev reviewer qa release".split())
-        for folder, pattern in (("claude-code/agents", "*.md"), ("codex/skills", "*/SKILL.md")):
+        for folder, pattern in (("plugins/claude-code/agents", "*.md"), ("plugins/codex/skills", "*/SKILL.md")):
             paths = [p for p in Path(folder).glob(pattern) if p.parent.name != "agentwhale-init"]
             self.assertEqual(len(paths), 7)
             for p in paths:
@@ -29,13 +28,14 @@ class Packages(unittest.TestCase):
                 self.assertNotIn("remove --force", text)
             self.assertEqual({p.parent.name if p.name=="SKILL.md" else p.stem for p in paths}, roles)
         for role in ("dev", "reviewer", "qa"):
-            worker = tomllib.loads(Path(f"codex/agents/{role}.toml").read_text(encoding="utf8"))
+            worker = tomllib.loads(Path(f"plugins/codex/agents/{role}.toml").read_text(encoding="utf8"))
             self.assertIn(worker["developer_instructions"].strip(),
-                          Path(f"codex/skills/{role}/SKILL.md").read_text(encoding="utf8"))
+                          Path(f"plugins/codex/skills/{role}/SKILL.md").read_text(encoding="utf8"))
 
     def test_manifests(self):
         versions = set()
-        for marketplace, manifest in [(".claude-plugin", ".claude-plugin"), (".agents/plugins", ".codex-plugin")]:
+        for marketplace, manifest in [(".claude-plugin", ".claude-plugin"), (".agents/plugins", ".codex-plugin"),
+                                      (".cursor-plugin", ".cursor-plugin"), (".github/plugin", "")]:
             catalog = json.loads(Path(marketplace, "marketplace.json").read_text())
             self.assertEqual(catalog["name"], "jerinjmr")
             entry = catalog["plugins"][0]

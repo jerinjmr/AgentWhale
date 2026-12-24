@@ -8,7 +8,7 @@ python split_bill.py 1000 3
 python -m unittest -v
 ```
 
-Expect `334 333 333` and three passing tests. Run `/agentwhale:init` in Claude Code or `$agentwhale-init` in Codex. Give the planned job name `test`. Inspect the changes with `git status --short`. Setup works offline once installed. Live delivery requires a GitHub remote and passing Actions checks.
+Expect `334 333 333` and three passing tests. Run `/agentwhale:init` in Claude Code or `$agentwhale-init` in Codex. In Grok Build or Copilot, request the `agentwhale-init` skill. Give the planned job name `test`. Inspect the changes with `git status --short`. Setup works offline once installed. Live delivery requires a GitHub remote and passing Actions checks.
 
 ## Rehearse a change
 

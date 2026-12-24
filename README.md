@@ -2,7 +2,7 @@
 
 # AgentWhale
 
-**Seven AI engineering roles for Claude Code and OpenAI Codex.** Start with a feature idea and follow it through GitHub issues, implementation, code review, testing, and release planning.
+**Your AI software engineering team.** Seven roles take a feature from idea to release across Claude Code, OpenAI Codex, Grok Build (Cursor), and GitHub Copilot.
 
 You choose which roles to run. The team shares context through project files, issues, and pull requests. You approve stories, merge changes, and decide when to ship.
 
@@ -10,9 +10,9 @@ You choose which roles to run. The team shares context through project files, is
 
 ## Install
 
-Choose a client and run its commands in your terminal. Both plugins include the setup files, so you can install directly from GitHub.
+Choose [Claude Code](#claude-code), [Codex](#codex), [Grok Build](#grok-build-cursor), or [GitHub Copilot](#github-copilot). Each plugin includes the same project setup, roles, and checks.
 
-**Prerequisites** — Git, Python 3.11+, and the Claude Code or Codex CLI. For GitHub issues, pull requests, and CI checks, install the GitHub CLI and sign in with `gh auth login`.
+**Prerequisites** — Git, Python 3.11+, and your chosen client. For GitHub issues, pull requests, and CI checks, install the GitHub CLI and sign in with `gh auth login`.
 
 ### Claude Code
 
@@ -28,14 +28,18 @@ codex plugin marketplace add jerinjmr/AgentWhale
 codex plugin add agentwhale@jerinjmr
 ```
 
-Restart your client after installation.
+### Grok Build (Cursor)
 
-<details>
-<summary>Testing a local checkout?</summary>
+Follow the [local installation guide](docs/clients.md#grok-build-editor) to copy the **contents** of [plugins/cursor](plugins/cursor) into a new `~/.cursor/plugins/local/agentwhale/` directory. Include the hidden `.cursor-plugin` folder. [Reload the editor](https://docs.grok.com/build/agents-window/plugins) with local plugin imports enabled.
 
-Run the install commands from the AgentWhale checkout with `./` in place of `jerinjmr/AgentWhale`.
+### GitHub Copilot
 
-</details>
+```sh
+copilot plugin marketplace add jerinjmr/AgentWhale
+copilot plugin install agentwhale@jerinjmr
+```
+
+For VS Code, see [client setup and troubleshooting](docs/clients.md). Restart your client after installation. To test a branch before it reaches the default branch, follow the [local installation steps](docs/clients.md#local-installation).
 
 ## Start a project
 
@@ -49,10 +53,11 @@ Open your project's Git repository and enter the matching prompt **inside your c
 | --- | --- |
 | Claude Code | `/agentwhale:init Use the test CI job` |
 | Codex | `$agentwhale-init Use the test CI job` |
+| Grok Build or Copilot | `Use the agentwhale-init skill to set up this repository with the test CI job.` |
 
 Replace `test` with the exact GitHub Actions job name that runs on pull requests and pushes to your default branch. List all required jobs if you have several. If CI is still in progress, give the planned name. Delivery stays blocked until the required checks pass.
 
-Using both clients? Run both prompts in the same repository. Setup preserves existing files and adds missing worktree entries to `.gitignore`.
+Switching clients? Run setup for each in the same repository. Setup preserves existing files and adds missing worktree entries to `.gitignore`.
 
 ### 2. Review the generated files
 
@@ -60,7 +65,7 @@ Using both clients? Run both prompts in the same repository. Setup preserves exi
 | --- | --- |
 | `.agentwhale/project.md` | Add your project name, goals, and constraints. Leave open decisions as `TBD`. See the [invoice app example](examples/invoice-app.md). |
 | `.agentwhale/checks.json` | Confirm the required CI job names. |
-| `.agentwhale/TEAM.md` | Review the [team rules](templates/TEAM.md), including which decisions need your approval. |
+| `.agentwhale/TEAM.md` | Review the [team rules](core/templates/TEAM.md), including which decisions need your approval. |
 | `.codex/agents/` | For Codex, review the Dev, Reviewer, and QA workers before trusting the project. |
 
 Run `git status --short` to see all changes. Inspect the Python helpers and `docs/lessons-learned.md` in your editor. Commit the reviewed setup files. For Codex, start a fresh session so it can load the workers.
@@ -77,7 +82,7 @@ Configure [owner review and required CI checks](docs/operations.md#protect-the-d
 
 ## Run the team
 
-For a new feature, start with the **PM**. For Claude Code, run `claude --agent agentwhale:pm` in your terminal. In Codex, begin your message with `$pm`. Try this request in either client.
+For a new feature, start with the **PM**. For Claude Code, run `claude --agent agentwhale:pm` in your terminal. In Codex, begin your message with `$pm`. In Grok Build or Copilot, select or request the AgentWhale `pm` agent. Try this request.
 
 > Interview me about adding CSV export to our invoice list. Ask a few questions at a time. Show me draft acceptance criteria before changing files or opening issues.
 
@@ -85,17 +90,19 @@ If you already have approved stories, start with the **Architect**. Use a fresh 
 
 ### Role commands
 
-Run Claude commands in your terminal. Enter Codex prompts in chat. Replace the sample issue and pull request numbers with yours.
+Run Claude commands in your terminal. Enter Codex prompts in chat. For Grok Build and Copilot, use the agent names in the first column. Replace the sample issue and pull request numbers with yours.
 
-| Role | Claude Code | Codex |
+| Role and agent name | Claude Code | Codex |
 | --- | --- | --- |
-| PM | `claude --agent agentwhale:pm` | `$pm start the interview` |
-| Architect | `claude --agent agentwhale:architect` | `$architect design approved stories` |
-| Tech Lead | `claude --agent agentwhale:tech-lead` | `$tech-lead delegate to Dev, Reviewer and QA` |
-| Dev | `claude --agent agentwhale:dev` | `$dev implement issue 12` |
-| Reviewer | `claude --agent agentwhale:reviewer` | `$reviewer review PR 13` |
-| QA | `claude --agent agentwhale:qa` | `$qa verify PR 13` |
-| Release | `claude --agent agentwhale:release` | `$release prepare a release` |
+| PM (`pm`) | `claude --agent agentwhale:pm` | `$pm start the interview` |
+| Architect (`architect`) | `claude --agent agentwhale:architect` | `$architect design approved stories` |
+| Tech Lead (`tech-lead`) | `claude --agent agentwhale:tech-lead` | `$tech-lead delegate to Dev, Reviewer and QA` |
+| Dev (`dev`) | `claude --agent agentwhale:dev` | `$dev implement issue 12` |
+| Reviewer (`reviewer`) | `claude --agent agentwhale:reviewer` | `$reviewer review PR 13` |
+| QA (`qa`) | `claude --agent agentwhale:qa` | `$qa verify PR 13` |
+| Release (`release`) | `claude --agent agentwhale:release` | `$release prepare a release` |
+
+If the Tech Lead cannot delegate, use the [manual handoff](docs/clients.md#switching-clients) to run each role in a separate session.
 
 ### From idea to release
 
@@ -108,8 +115,8 @@ Run Claude commands in your terminal. Enter Codex prompts in chat. Replace the s
 ## Guides and support
 
 - [Operations](docs/operations.md) covers branch protection, delivery checks, and upgrades.
-- [Budgeted runs](docs/operations.md#budgeted-runs) explains the optional launcher. AgentWhale does not meter interactive sessions.
-- [Claude agents](claude-code/agents) and [Codex skills](codex/skills) contain the instructions for each role.
+- [Budgeted runs](docs/operations.md#budgeted-runs) explains the optional Claude Code and Codex launcher. AgentWhale does not meter interactive sessions.
+- [Shared role instructions](core/roles) define the seven roles. [Client plugins](plugins) contain their generated versions.
 - [Contributing](CONTRIBUTING.md) and the [submission checklist](docs/submission.md) cover validation, packaging, and publishing.
 
 [Get help](https://github.com/jerinjmr/AgentWhale/issues) · [Report a vulnerability](SECURITY.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md) · [MIT license](LICENSE)

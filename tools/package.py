@@ -1,4 +1,4 @@
-"""Build deterministic marketplace ZIPs from explicit file lists. No network access."""
+"""Render standalone plugins from core, then build deterministic ZIPs."""
 import argparse
 import hashlib
 import json
@@ -8,9 +8,17 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ("pm", "architect", "tech-lead", "dev", "reviewer", "qa", "release")
 WORKERS = ("dev", "reviewer", "qa")
-COMMON = ("agentwhale.py", "budget.py", "LICENSE", "templates/TEAM.md",
-          "templates/project.md", "templates/gate.py", "docs/lessons-learned.md")
 POLICIES = ("SECURITY.md", "PRIVACY.md", "TERMS.md")
+CLIENTS = {
+    "claude-code": "Claude Code", "codex": "OpenAI Codex",
+    "cursor": "Grok Build (Cursor)", "copilot": "GitHub Copilot",
+}
+MANIFESTS = {
+    "claude-code": ".claude-plugin/plugin.json",
+    "codex": ".codex-plugin/plugin.json",
+    "cursor": ".cursor-plugin/plugin.json",
+    "copilot": "plugin.json",
+}
 
 
 def content(path):
@@ -20,46 +28,116 @@ def content(path):
     return data if path.suffix == ".png" else data.replace(b"\r\n", b"\n")
 
 
-def bundle(platform, sync=False):
-    claude = platform == "claude-code"
-    plugin = ROOT / platform
-    manifest = ".claude-plugin/plugin.json" if claude else ".codex-plugin/plugin.json"
-    init = "skills/init" if claude else "skills/agentwhale-init"
-    files = [manifest, "LICENSE", "README.md", f"{init}/SKILL.md"]
+def source(name):
+    return content(ROOT / "core" / name).decode()
+
+
+def render(name, **values):
+    text = source(name)
+    for key, value in values.items():
+        text = text.replace("{{" + key + "}}", value)
+    if "{{" in text:
+        raise ValueError(f"Unresolved placeholder in {name}")
+    return text
+
+
+def manifest(host):
+    data = json.loads(source("plugin.json"))
+    if host in ("claude-code", "codex"):
+        data.update(json.loads(source(host + ".json")))
+    elif host == "cursor":
+        data["logo"] = "assets/logo.png"
+    # Copilot uses its native agents/ and skills/ discovery with a root manifest.
+    return (json.dumps(data, indent=2) + "\n").encode()
+
+
+def roles(host):
+    tools = json.loads(source("claude-tools.json"))
+    for role in ROLES:
+        workers = ", ".join("`" + ("agentwhale:" if host == "claude-code" else "") + w + "`"
+                            for w in WORKERS)
+        text = render(f"roles/{role}.md", workers=workers)
+        _, header, body = text.split("---\n", 2)
+        name, desc = header.splitlines()
+        if name != f"name: {role}" or not desc.startswith("description: "):
+            raise ValueError(f"Invalid role metadata for {role}")
+        description = desc.removeprefix("description: ")
+        if host == "codex" and role in WORKERS:
+            worker = (f'name = "{role}"\ndescription = {json.dumps(description)}\n'
+                      f'developer_instructions = {json.dumps(body.strip())}\n')
+            yield f"agents/{role}.toml", worker.encode()
+        extra = ""
+        if host == "claude-code":
+            extra = f"tools: {tools[role]}\n"
+            if role in ("dev", "qa"):
+                extra += "isolation: worktree\n"
+        if host == "codex":
+            description += " Use only on explicit request."
+            path = f"skills/{role}/SKILL.md"
+        elif host == "copilot":
+            path = f"agents/{role}.agent.md"
+        else:
+            path = f"agents/{role}.md"
+        yield path, f"---\n{name}\ndescription: {json.dumps(description)}\n{extra}---\n{body}".encode()
+
+
+def bundle(host, sync=False):
+    claude = host == "claude-code"
+    skill = "init" if claude else "agentwhale-init"
+    init = f"skills/{skill}"
+    script = ("${CLAUDE_PLUGIN_ROOT}/skills/init" if claude else "<absolute path to this skill>")
+    prompt = "ask to run the `agentwhale-init` skill with the test CI job"
+    next_step = "Ask for the AgentWhale PM agent to start the interview."
     if claude:
-        files.extend(f"agents/{r}.md" for r in ROLES)
-    else:
-        files.extend(f"skills/{r}/SKILL.md" for r in ROLES)
-        files.extend(f"agents/{w}.toml" for w in WORKERS)
-    generated = {f"{init}/scripts/{f}": f for f in COMMON}
-    generated.update({f: f for f in (*POLICIES, "assets/logo.png")})
-    if not claude:
-        generated["assets/icon.png"] = "assets/icon.png"
-        for w in WORKERS:
-            src = f"codex/agents/{w}.toml"
-            generated[f"{init}/scripts/{src}"] = src
-    for dest, source in generated.items():
-        path = plugin / dest
-        expected = content(ROOT / source)
+        prompt = "run `/agentwhale:init Use the test CI job`"
+        next_step = "Start the interview with `claude --agent agentwhale:pm`."
+    elif host == "codex":
+        prompt = "run `$agentwhale-init Use the test CI job`"
+        next_step = "Review the three workers in `.codex/agents/` and restart Codex before using `$pm`."
+    header = (f"---\nname: {skill}\ndescription: Initialize AgentWhale in a local Git project "
+              "on explicit request. Set up project files and checks without publishing changes.\n")
+    if claude:
+        header += "disable-model-invocation: true\n"
+    setup = render("setup.md.in", host="claude" if claude else host,
+                   script=script + "/scripts/agentwhale.py", next=next_step)
+    files = dict(roles(host))
+    files[MANIFESTS[host]] = manifest(host)
+    files[f"{init}/SKILL.md"] = (header + "---\n" + setup).encode()
+    files["README.md"] = render("plugin-readme.md.in", client=CLIENTS[host],
+                                prompt=prompt, next=next_step).encode()
+    for name in ("LICENSE", *POLICIES, "assets/logo.png"):
+        files[name] = content(ROOT / name)
+    scripts = {n: content(ROOT / n) for n in ("LICENSE", "docs/lessons-learned.md")}
+    for name in ("agentwhale.py", "budget.py"):
+        scripts[name] = source("scripts/" + name).encode()
+    for name in ("templates/TEAM.md", "templates/project.md", "templates/gate.py"):
+        scripts[name] = source(name).encode()
+    if host == "codex":
+        files["assets/icon.png"] = content(ROOT / "assets/icon.png")
+        for worker in WORKERS:
+            scripts[f"codex/agents/{worker}.toml"] = files[f"agents/{worker}.toml"]
+    files.update({f"{init}/scripts/{k}": v for k, v in scripts.items()})
+    plugin = ROOT / "plugins" / host
+    for name, data in files.items():
+        path = plugin / name
+        if path.resolve() != path or (path.exists() and path.stat().st_nlink > 1):
+            raise ValueError(f"Unsafe output: {path}")
         if sync:
-            if path.is_symlink() or not path.resolve().is_relative_to(plugin):
-                raise ValueError(f"Unexpected output path: {path}")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(expected)
-        if not path.is_file() or content(path) != expected:
+            path.write_bytes(data)
+        if not path.is_file() or content(path) != data:
             raise SystemExit(f"Stale {path}. Run python tools/package.py --sync")
-    files.extend(generated)
-    package = {name: content(plugin / name) for name in sorted(files)}
-    meta = json.loads(package[manifest])
-    if meta["name"] != "agentwhale":
-        raise ValueError("Unexpected plugin name")
-    return meta["version"], package
+    for path in plugin.rglob("*"):
+        if path.is_symlink() or (path.is_file() and path.relative_to(plugin).as_posix() not in files
+                                and "__pycache__" not in path.parts):
+            raise ValueError(f"Unexpected plugin file: {path}")
+    return json.loads(files[MANIFESTS[host]])["version"], dict(sorted(files.items()))
 
 
 def build(sync=False):
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    bundles = {k: bundle(k, sync) for k in ("claude-code", "codex")}
+    bundles = {k: bundle(k, sync) for k in CLIENTS}
     version, = {v for v, _ in bundles.values()}
     if not all(n.isdigit() for n in version.split(".")) or len(version.split(".")) != 3:
         raise ValueError("Expected a numeric major.minor.patch version")

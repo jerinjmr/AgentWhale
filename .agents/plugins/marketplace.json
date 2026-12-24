@@ -5,7 +5,7 @@
       "name": "agentwhale",
       "source": {
         "source": "local",
-        "path": "./codex"
+        "path": "./plugins/codex"
       },
       "policy": {
         "installation": "AVAILABLE",

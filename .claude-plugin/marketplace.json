@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "agentwhale",
-      "source": "./claude-code",
+      "source": "./plugins/claude-code",
       "description": "Plan, implement, review and release GitHub changes with seven AI teammates."
     }
   ],

@@ -1,0 +1,9 @@
+{
+  "architect": "Read, Write, Edit, Bash, Grep, Glob, WebSearch, WebFetch, AskUserQuestion",
+  "dev": "Read, Write, Edit, Bash, Grep, Glob",
+  "pm": "Read, Write, Edit, Bash, Grep, Glob, WebSearch, WebFetch, AskUserQuestion",
+  "qa": "Read, Bash, Grep, Glob",
+  "release": "Read, Write, Edit, Bash, Grep, Glob, AskUserQuestion",
+  "reviewer": "Read, Bash, Grep, Glob",
+  "tech-lead": "Agent(agentwhale:dev, agentwhale:reviewer, agentwhale:qa), Read, Write, Edit, Bash, Grep, Glob, AskUserQuestion"
+}
