@@ -1,0 +1,17 @@
+{
+  "name": "agentwhale",
+  "version": "0.1.0",
+  "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release.",
+  "author": {
+    "name": "jerinjmr"
+  },
+  "repository": "https://github.com/jerinjmr/AgentWhale",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "AgentWhale",
+    "shortDescription": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release.",
+    "developerName": "jerinjmr",
+    "category": "Developer Tools"
+  }
+}

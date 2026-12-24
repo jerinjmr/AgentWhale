@@ -1,0 +1,22 @@
+name: Test AgentWhale
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m unittest discover -s tests -v
+      - name: Check setup in a new repository
+        run: |
+          cd "$RUNNER_TEMP"
+          git init smoke
+          cd smoke
+          python "$GITHUB_WORKSPACE/agentwhale.py" init both --check test
+          python .agentwhale/gate.py --help

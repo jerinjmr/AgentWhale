@@ -1,0 +1,16 @@
+{
+  "name": "jerinjmr",
+  "owner": {
+    "name": "jerinjmr"
+  },
+  "plugins": [
+    {
+      "name": "agentwhale",
+      "source": "./claude-code",
+      "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release."
+    }
+  ],
+  "metadata": {
+    "description": "AgentWhale brings seven AI engineering roles to GitHub projects, from product discovery through release."
+  }
+}
