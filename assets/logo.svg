@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="AgentWhale">
+<title>AgentWhale</title>
+<rect width="384" height="384" rx="90" fill="#072039"/><g transform="translate(0 48)"><g>
+<path fill="#44d9dc" d="M75 141Q22 139 12 86Q49 81 74 110Q73 74 109 54Q126 105 87 137Q119 168 164 135C253 61 354 96 367 178Q379 267 226 275Q107 278 75 141Z"/>
+<path fill="#e5fcff" d="M121 238Q174 283 286 225Q339 224 366 202Q351 268 226 275Q159 279 121 238Z"/>
+<path fill="#168caf" d="M230 201Q222 248 158 250Q184 204 230 201Z"/>
+<circle cx="306" cy="166" r="10" fill="#072039"/>
+<path d="M303 200Q341 216 370 184" stroke="#072039" stroke-width="8" fill="none" stroke-linecap="round"/>
+<g stroke="#83f4db" fill="none" stroke-width="7" stroke-linecap="round">
+<path d="M240 79V38M219 82Q207 56 182 55M261 79Q270 52 291 46"/>
+</g>
+<g fill="#83f4db"><circle cx="240" cy="25" r="13"/><circle cx="177" cy="55" r="11"/><circle cx="296" cy="45" r="11"/></g>
+</g></g>
+</svg>

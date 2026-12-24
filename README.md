@@ -1,12 +1,12 @@
+![AgentWhale](assets/banner.png)
+
 # AgentWhale
 
-**A pod of AI agents. One engineering team.**
-
-A personal software engineering team by [jerinjmr](https://github.com/jerinjmr), packaged for Claude Code and OpenAI Codex. Seven roles take a GitHub issue from discovery through release. You approve the scope, merge changes and authorize production releases.
+AgentWhale brings seven AI teammates to your GitHub project through Claude Code and OpenAI Codex. They turn a feature idea into a plan, implement it in isolated worktrees, and review and test each change before release. You decide what to build, merge pull requests, and approve releases.
 
 ## Install
 
-Use Python 3.11+, Git, an authenticated GitHub CLI and one or both agent CLIs. Clone the repository once for the shared setup and optional budget launcher. Run the marketplace commands for your tool from inside the clone.
+Use Python 3.11+, Git, an authenticated GitHub CLI and one or both agent CLIs. Clone the repository once for the shared setup and optional budget launcher. Then install the plugin for your tool from GitHub.
 
 ```sh
 git clone https://github.com/jerinjmr/AgentWhale.git
@@ -16,18 +16,18 @@ cd AgentWhale
 **Claude Code**
 
 ```sh
-claude plugin marketplace add ./
+claude plugin marketplace add jerinjmr/AgentWhale
 claude plugin install agentwhale@jerinjmr
 ```
 
 **Codex**
 
 ```sh
-codex plugin marketplace add ./
+codex plugin marketplace add jerinjmr/AgentWhale
 codex plugin add agentwhale@jerinjmr
 ```
 
-Keep the clone in place when using a local marketplace. For a GitHub-backed marketplace, replace `./` in either add command with `jerinjmr/AgentWhale`. Restart the client after installing.
+Restart the client after installing. To test a local checkout, run the same commands inside the clone with `./` in place of `jerinjmr/AgentWhale`.
 
 ## Start a project
 

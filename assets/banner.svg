@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="AgentWhale">
+<title>AgentWhale</title>
+<defs><linearGradient id="sea" x2="1" y2="0.6"><stop stop-color="#0b3951"/><stop offset="1" stop-color="#07182e"/></linearGradient></defs>
+<rect width="1280" height="360" fill="url(#sea)"/>
+<path d="M-10 315 C360 210 690 470 1290 270" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 331 C360 226 690 486 1290 286" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 347 C360 242 690 502 1290 302" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 363 C360 258 690 518 1290 318" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 379 C360 274 690 534 1290 334" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 395 C360 290 690 550 1290 350" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 411 C360 306 690 566 1290 366" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 427 C360 322 690 582 1290 382" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+<path d="M-10 443 C360 338 690 598 1290 398" fill="none" stroke="#2cc9ca" stroke-opacity=".2" stroke-width="2"/>
+
+<g transform="translate(60 42) scale(.91)"><g>
+<path fill="#44d9dc" d="M75 141Q22 139 12 86Q49 81 74 110Q73 74 109 54Q126 105 87 137Q119 168 164 135C253 61 354 96 367 178Q379 267 226 275Q107 278 75 141Z"/>
+<path fill="#e5fcff" d="M121 238Q174 283 286 225Q339 224 366 202Q351 268 226 275Q159 279 121 238Z"/>
+<path fill="#168caf" d="M230 201Q222 248 158 250Q184 204 230 201Z"/>
+<circle cx="306" cy="166" r="10" fill="#072039"/>
+<path d="M303 200Q341 216 370 184" stroke="#072039" stroke-width="8" fill="none" stroke-linecap="round"/>
+<g stroke="#83f4db" fill="none" stroke-width="7" stroke-linecap="round">
+<path d="M240 79V38M219 82Q207 56 182 55M261 79Q270 52 291 46"/>
+</g>
+<g fill="#83f4db"><circle cx="240" cy="25" r="13"/><circle cx="177" cy="55" r="11"/><circle cx="296" cy="45" r="11"/></g>
+</g></g>
+<g font-family="Segoe UI" transform="translate(472 180)">
+<text y="-74" font-size="22" font-weight="700" letter-spacing="4" fill="#83f4db">CLAUDE CODE  +  OPENAI CODEX</text>
+<text y="31" font-size="108" font-weight="700" letter-spacing="-4" fill="#ffffff">AgentWhale</text>
+<text y="94" font-size="33" fill="#c9edf5">A pod of AI agents. One engineering team.</text>
+</g>
+</svg>
