@@ -8,11 +8,11 @@ python split_bill.py 1000 3
 python -m unittest -v
 ```
 
-Expect `334 333 333` and three passing tests. Run `/agentwhale:init` in Claude Code or `$agentwhale-init` in Codex. Give the planned job name `test`. Inspect the changes with `git status --short`. Setup works offline once installed. Live delivery requires a GitHub remote and passing Actions checks.
+Expect `334 333 333` and three passing tests. Run `/agentwhale:init` in Claude Code or `$agentwhale-init` in Codex. In Grok Build or Copilot, request the `agentwhale-init` skill. Give the planned job name `test`. Inspect the changes with `git status --short`. Setup works offline once installed. Live delivery requires a GitHub remote and passing Actions checks.
 
 ## Rehearse a change
 
-Use the [role commands](../../README.md#run-the-team) in separate sessions. For this local exercise tell each role to draft its output in chat, avoid remote writes and stop at any unmet prerequisite. The following handoffs illustrate a proposed feature.
+Use the [role commands](../../docs/workflow.md#role-commands) in separate sessions. For this local exercise tell each role to draft its output in chat, avoid remote writes and stop at any unmet prerequisite. The following handoffs illustrate a proposed feature.
 
 | Role | Request | Evidence to look for |
 |---|---|---|

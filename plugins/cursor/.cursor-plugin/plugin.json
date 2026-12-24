@@ -1,0 +1,19 @@
+{
+  "name": "agentwhale",
+  "version": "0.3.0",
+  "description": "Plan, implement, review and release GitHub changes with seven AI teammates.",
+  "author": {
+    "name": "jerinjmr"
+  },
+  "repository": "https://github.com/jerinjmr/AgentWhale",
+  "license": "MIT",
+  "homepage": "https://github.com/jerinjmr/AgentWhale",
+  "keywords": [
+    "github",
+    "code-review",
+    "multi-agent",
+    "software-engineering",
+    "testing"
+  ],
+  "logo": "assets/logo.png"
+}

@@ -34,7 +34,7 @@ The gate requires every configured Actions job and rejects pending, failed, skip
 
 ## Budgeted runs
 
-Use the launcher for noninteractive tasks. From the target repository, set a weekly USD limit once per local OS account. These examples use a $25 limit and reserve $2 for one run.
+The optional launcher supports Claude Code and Codex only. Use provider spending controls for Grok Build and Copilot. For supported noninteractive tasks, set a weekly USD limit once per local OS account. These examples use a $25 limit and reserve $2 for one run.
 
 ```sh
 python .agentwhale/budget.py limit 25
@@ -56,4 +56,4 @@ This is a launch limit for wrapped runs. Direct CLI sessions, other machines and
 
 ## Upgrades
 
-Refresh the marketplace and reinstall the plugin as needed. Rerun the [setup command](../README.md#start-a-project) for each client. This also adds the local helpers to projects initialized with v0.1.0. Compare preserved files with the new templates and merge changes through a PR. Keep project facts and lessons. Do not overwrite custom worker definitions or existing repository protections.
+For Grok Build, replace the local plugin directory with a fresh copy after saving any edits elsewhere. For other clients, refresh the marketplace and reinstall the plugin as needed. Rerun the [setup command](../README.md#start-a-project) for each client. This also adds the local helpers to projects initialized with v0.1.0. Compare preserved files with the new templates and merge changes through a PR. Keep project facts and lessons. Do not overwrite custom worker definitions or existing repository protections.
