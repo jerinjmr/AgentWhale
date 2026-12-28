@@ -114,7 +114,12 @@ def bundle(host, sync=False):
                                        setup=f"../{skill}/scripts/agentwhale.py",
                                        client=CLIENTS[host]).encode()
     files[f"{base}/scripts/client.txt"] = (("claude" if claude else host) + "\n").encode()
-    files[f"{base}/scripts/coordinate.py"] = source("scripts/coordinate.py").encode()
+    for name in ("coordinate.py", "automation.py", "executor.py", "budget.py"):
+        files[f"{base}/scripts/{name}"] = source("scripts/" + name).encode()
+    files[f"{base}/scripts/automation.toml"] = source("automation.toml").encode()
+    for role in ROLES:
+        files[f"{base}/scripts/roles/{role}.md"] = source(f"roles/{role}.md").replace(
+            "{{workers}}", "dev, reviewer and qa").encode()
     files[f"{base}/scripts/gate.py"] = source("templates/gate.py").encode()
     files["README.md"] = render("plugin-readme.md.in", client=CLIENTS[host],
                                 prompt=prompt, next=next_step, entry=entry).encode()

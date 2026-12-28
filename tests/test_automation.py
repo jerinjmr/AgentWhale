@@ -1,0 +1,261 @@
+"""Offline polling, execution and failure tests. No credentials or model calls."""
+import contextlib
+import io
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import test_coordinate as fixture
+from core.scripts import automation as auto, executor
+
+
+class Polling(unittest.TestCase):
+    call = fixture.WorkflowTests.call
+    plan = fixture.WorkflowTests.plan
+    blocked = fixture.WorkflowTests.blocked
+    reports = fixture.WorkflowTests.reports
+
+    def api(self, path):
+        if path == "issues/8":
+            return dict(number=8, labels=[{"name": "bug"}], state="open", body="Crash", title="Bug")
+        result = fixture.WorkflowTests.api(self, path)
+        if path.startswith("pulls/"):
+            result["head"]["repo"] = {"full_name": self.repo}
+            result["user"] = {"login": "worker"}
+            result["number"] = 6
+        return result
+
+    def pages(self, path, key=None):
+        if path.startswith("issues?"):
+            return [self.api("issues/8")] if self.bug else []
+        if path.startswith("pulls?"):
+            return [self.api("pulls/6")] if self.pr else []
+        return fixture.WorkflowTests.pages(self, path, key)
+
+    def setUp(self):
+        fixture.WorkflowTests.setUp(self)
+        self.bug, self.pr = False, False
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.runner = auto.Runner(Path(".git"))
+        self.addCleanup(self.runner.db.close)
+        self.execute = self.enterContext(patch.object(executor, "execute", return_value="<script>test"))
+        self.reserve = self.enterContext(patch.object(auto, "reserve"))
+        self.configure()
+
+    def configure(self, **updates):
+        cfg = auto.TEMPLATE.read_text()
+        fields = dict(mode="autonomous", repository=self.repo, actor="worker", auto_review=True,
+                      auto_triage=True, auto_test=True, test_command=["python", "--version"])
+        fields.update(updates)
+        lines = [f"{key} = {json.dumps(fields[key])}" if (key := line.split(" = ")[0]) in fields
+                 else line for line in cfg.splitlines()]
+        self.runner.file.write_text("\n".join(lines), encoding="utf8")
+
+    def tick(self):
+        with auto.exclusive(self.runner.folder):
+            self.runner.tick()
+        return auto.status()
+
+    def test_ci_overnight_and_approval_never_merges(self):
+        self.plan()
+        self.call("sprint 4 5")
+        self.reports()
+        self.ci = None
+        self.pr = True
+        self.assertIn("waiting", self.tick())
+        self.reviews.append(dict(state="APPROVED", user={"login": "owner"}, commit_id=self.sha))
+        self.assertEqual(self.tick()["phase"], "verification")
+        self.assertIn("APPROVED", json.dumps(self.runner.dashboard()["notifications"]))
+        self.ci = "success"
+        self.assertEqual(self.tick()["phase"], "merge")
+        self.assertEqual(self.tick()["tasks"], [4, 5])
+        self.merged.add(6)
+        self.assertEqual(self.tick()["phase"], "assignment")
+        self.assertEqual(self.tick()["tasks"], [5])
+        self.execute.assert_not_called()
+
+    def test_dev_to_independent_workers_to_fix(self):
+        self.plan()
+        self.configure(auto_assign=True, approved_tasks=[4], max_parallel_workers=2,
+                       auto_fix=True, auto_implement=True, allowed_paths=["src/"])
+        self.assertEqual(self.tick()["phase"], "development")
+        self.assertEqual(self.execute.call_args.args[0]["role"], "dev")
+        self.pr = True
+        self.assertEqual(self.tick()["phase"], "verification")
+        self.tick()
+        self.assertCountEqual([x.args[0]["role"] for x in self.execute.call_args_list],
+                              ["dev", "qa", "reviewer"])
+        self.reports("FAIL")
+        self.assertEqual(self.tick()["phase"], "fix")
+        self.assertEqual(self.execute.call_args.args[0]["kind"], "fix")
+        self.sha = "c" * 40
+        self.tick()
+        self.assertEqual(self.execute.call_count, 6)
+        self.reports("FAIL")
+        self.assertEqual(self.tick()["phase"], "escalated")
+        self.assertEqual(self.execute.call_count, 6)
+
+    def test_bug_queue_during_wait_and_interrupted_recovery(self):
+        self.call("requirements 1 2")
+        self.bug = True
+        self.tick()
+        self.branch_sha = "c" * 40
+        self.tick()
+        self.execute.assert_called_once()
+        self.assertEqual(self.execute.call_args.args[0]["kind"], "triage")
+        self.runner.dashboard()
+        self.assertNotIn("<script>", Path(".git/dashboard.html").read_text(encoding="utf8"))
+        self.runner.db.execute("UPDATE jobs SET state='running'")
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "interrupted")
+        self.execute.assert_called_once()
+
+    def test_monitor_supervision_pause_and_expired_approval(self):
+        self.bug = True
+        self.configure(mode="monitor")
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"], [])
+        self.configure(mode="supervised")
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "pending")
+        self.runner.db.execute("UPDATE jobs SET state='ready'")
+        self.call("pause")
+        self.tick()
+        self.call("continue")
+        self.configure(mode="supervised", timeout_seconds=650)
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "pending")
+        self.reserve.assert_not_called()
+        self.runner.db.execute("UPDATE jobs SET state='ready' WHERE state='pending'")
+        self.tick()
+        self.execute.assert_called_once()
+
+    def test_budget_errors_and_wrong_account_block(self):
+        self.bug = True
+        self.configure(actor="other")
+        with self.assertRaises(ValueError):
+            self.tick()
+        self.configure()
+        self.reserve.side_effect = SystemExit("No budget")
+        self.tick()
+        self.execute.assert_not_called()
+        self.reserve.side_effect = None
+        self.execute.side_effect = RuntimeError("interrupted")
+        self.tick()
+        self.tick()
+        self.execute.assert_called_once()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "failed")
+
+    def test_parallel_developers_are_scoped(self):
+        self.plan()
+        self.configure(auto_assign=True, approved_tasks=[4, 5], auto_implement=True,
+                       max_parallel_developers=2, allowed_paths=["src/"], reference_feature="src/main.py")
+        with self.runner.file.open("a") as stream:
+            stream.write('\n[task_paths]\n"4" = ["src/one/"]\n"5" = ["src/two/"]\n')
+        self.runner.file.write_text(self.runner.file.read_text().replace("[task_paths]", "", 1))
+        self.tick()
+        self.assertEqual(self.execute.call_count, 2)
+        scopes = [call.args[1]["allowed_paths"] for call in self.execute.call_args_list]
+        self.assertCountEqual(scopes, [["src/one/"], ["src/two/"]])
+        self.runner.file.write_text(self.runner.file.read_text().replace("src/two/", "src/one/"))
+        with self.assertRaises(ValueError):
+            self.tick()
+
+    def test_run_cap_and_deduplication(self):
+        self.plan()
+        self.configure(max_runs_per_week=1)
+        self.call("sprint 4")
+        self.pr = True
+        self.tick()
+        self.tick()
+        self.execute.assert_called_once()
+        self.assertIn("limit reached", json.dumps(self.runner.dashboard()["notifications"]))
+
+    def test_recheck_after_pause(self):
+        self.bug = True
+        def pause(job, cfg, publish, check):
+            self.call("pause")
+            check()
+            self.fail("A paused job reached publication")
+        self.execute.side_effect = pause
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "failed")
+        self.assertTrue(auto.status()["paused"])
+
+    def test_exclusive_lock_and_dry_run(self):
+        with auto.exclusive(Path(".git")), self.assertRaises(sqlite3.OperationalError):
+            self.tick()
+        self.plan()
+        self.call("sprint 4")
+        self.pr = True
+        self.configure(mode="monitor")
+        original = auto.status()
+        self.assertEqual(self.tick(), original)
+        self.reserve.assert_not_called()
+
+
+class AdapterTests(unittest.TestCase):
+    def test_four_routes(self):
+        for provider in executor.PROVIDERS:
+            cmd = executor.command(provider, "model", "1")
+            self.assertEqual(cmd[0], provider)
+            self.assertIn("model", cmd)
+            self.assertFalse({"--always-approve", "--allow-all", "--dangerously-skip-permissions"} & set(cmd))
+        with self.assertRaises(ValueError):
+            executor.command("shell", "", "2")
+
+    def test_scoped_edits_and_local_test_runner(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder).resolve()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            for name in (".git/config", "src/../secret", "src/.github/hooks", "other.txt"):
+                with self.assertRaises(ValueError):
+                    executor.apply_edits(repo, [dict(path=name, before="", after="bad")], ["src/"])
+            executor.apply_edits(repo, [dict(path="src/demo.py", before="", after="print(17)\n")], ["src/"])
+            out = executor.test_copy(repo, {"test_command": [sys.executable, "src/demo.py"],
+                                             "timeout_seconds": 10})
+            self.assertEqual(out.strip(), "17")
+            self.assertTrue((repo / ".git").is_dir())
+
+    def test_publication_uses_pinned_sha_and_no_merge(self):
+        job = dict(role="reviewer", pr=14, sha="a" * 40)
+        with patch.object(auto, "post") as post:
+            auto.publish(None, job, "PASS\nverified", lambda: None)
+            post.assert_called_once_with("pulls/14/reviews", event="COMMENT",
+                                         commit_id=job["sha"], body=f"REVIEW: PASS {job['sha']}\nverified")
+            job["role"] = "qa"
+            auto.publish(None, job, "FAIL\ndefect", lambda: None)
+            post.assert_called_with("issues/14/comments", body=f"QA: FAIL {job['sha']}\ndefect")
+
+    def test_local_provider_process_to_validated_patch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder).resolve()
+            work = repo / "snapshot"
+            work.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            job = dict(role="dev", kind="development", issues=[15], pr=None)
+            cfg = dict(providers={"dev": "codex"}, models={}, reserve_usd="1.00",
+                       timeout_seconds=10, allowed_paths=["src/"], publish_pr_work=False,
+                       test_command=[sys.executable, "src/test.py"])
+            response = dict(summary="Change covered", edits=[dict(
+                path="src/test.py", before="", after="assert 1 + 2 == 3\n")])
+            program = ("from pathlib import Path; assert Path('AW_REQUEST.md').exists(); "
+                       + "print(" + repr(json.dumps(response)) + ")")
+            with (patch.object(executor, "snapshot", return_value=contextlib.nullcontext((repo, work))),
+                  patch.object(executor, "context", return_value={}),
+                  patch.object(executor, "command", return_value=[sys.executable, "-c", program])):
+                output = executor.execute(job, cfg, self.fail, lambda: None)
+            self.assertIn("Passed configured tests", output)
+            self.assertIn("diff --git a/src/test.py", output)
+
+    def test_timeout(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            executor.invoke([sys.executable, "-c", "import time;time.sleep(5)"], Path.cwd(), 0.1)
+
+    def test_default_config_is_inert(self):
+        self.assertEqual(auto.settings(auto.TEMPLATE)["mode"], "manual")

@@ -39,6 +39,13 @@ class LocalTests(unittest.TestCase):
                     return json.loads(result.stdout) if ok else result.stderr
 
                 subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
+                auto = script(host, location).with_name("automation.py")
+                init = subprocess.run([sys.executable, auto, "init"], capture_output=True,
+                                      text=True, cwd=folder, check=True)
+                config = Path(init.stdout.strip()).read_text(encoding="utf8")
+                self.assertIn('mode = "manual"', config)
+                self.assertNotEqual(subprocess.run([sys.executable, auto, "once"], cwd=folder,
+                                                   capture_output=True).returncode, 0)
                 self.assertEqual(invoke("status")["phase"], "unstarted")
                 invoke("start", ok=False)
                 self.assertEqual(invoke("start", "--check", "unit tests")["role"], "pm")

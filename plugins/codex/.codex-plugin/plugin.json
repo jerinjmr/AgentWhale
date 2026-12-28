@@ -1,6 +1,6 @@
 {
   "name": "agentwhale",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "An open-source team of AI agents for software engineering.",
   "author": {
     "name": "jerinjmr"
@@ -21,7 +21,7 @@
     "shortDescription": "Open-source AI team for software engineering",
     "developerName": "jerinjmr",
     "category": "Developer Tools",
-    "longDescription": "An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You decide what to merge and when to release.",
+    "longDescription": "An open-source team of AI agents for software engineering. Coordinate seven roles, monitor GitHub, and choose manual, supervised or autonomous work. You control merges and releases.",
     "websiteURL": "https://github.com/jerinjmr/AgentWhale",
     "supportURL": "https://github.com/jerinjmr/AgentWhale/issues",
     "privacyPolicyURL": "https://github.com/jerinjmr/AgentWhale/blob/main/PRIVACY.md",
@@ -37,7 +37,7 @@
     "defaultPrompt": [
       "Use $agentwhale start to plan a project and ask which CI jobs to require.",
       "Use the PM role to interview me about a feature.",
-      "Use the reviewer to inspect a pull request I choose."
+      "Use $agentwhale automation to explain the available modes before enabling anything."
     ]
   },
   "requires_local_executor": true,

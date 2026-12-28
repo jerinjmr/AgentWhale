@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 
 def gh(*args):
-    return json.loads(subprocess.check_output(["gh", *args], encoding="utf8"))
+    return json.loads(subprocess.check_output(["gh", *args], encoding="utf8", timeout=90))
 
 
 def api(path):

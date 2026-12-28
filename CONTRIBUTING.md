@@ -6,7 +6,8 @@ Edit the [shared core](core) and regenerate the four standalone plugins. Changes
 | --- | --- |
 | Role behavior and descriptions | `core/roles/*.md` |
 | Team rules, project template, CI gates | `core/templates/` |
-| Project setup and budget helpers | `core/scripts/` |
+| Worker configuration defaults | `core/automation.toml` |
+| Project setup, worker and budget helpers | `core/scripts/` |
 | Coordinator instructions | `core/coordinate.md.in` |
 | Setup instructions and plugin guides | `core/setup.md.in`, `core/plugin-readme.md.in` |
 | Shared version and metadata | `core/plugin.json` |

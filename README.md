@@ -8,13 +8,15 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 
 [How it works](docs/how-it-works.md) · [Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
 
-## Why AgentWhale?
+## Features
 
-- **Keep context when you switch tools.** Decisions, tasks, and test results stay in your repo, issues, and pull requests.
-- **Get a second opinion.** The Reviewer checks the code. QA tests the same commit against your requirements.
-- **Stay in control.** You approve the scope, merge pull requests, and decide when to ship.
+- **Seven roles, one workflow.** Carry requirements, issues and decisions across four coding clients.
+- **Choose your automation level.** Run manually, monitor GitHub, approve each job, or automate selected tasks.
+- **Pick a model per role.** Route development, review and QA to different providers.
+- **Keep work moving.** An optional worker checks CI, detects new PRs and bugs, and resumes after merges.
+- **Stay in control.** Track jobs in a local dashboard, limit runs and spending allocations, and keep final merge and release decisions.
 
-No AgentWhale account or server required.
+[Compare automation modes](docs/automation.md)
 
 ## Meet the seven agents
 
@@ -45,6 +47,8 @@ Open a Git repository and give AgentWhale a goal. It sets up your project and st
 ## Run the team
 
 Use `status`, `pause`, or `continue` with the same entry point. After you approve the plan, use `sprint` to coordinate delivery and `release` to prepare a candidate. [How the coordinator works](docs/coordinator.md)
+
+Automation starts in manual mode. [Set up a worker](docs/automation.md#quick-start) to monitor GitHub between sessions.
 
 Prefer to run individual roles? [Set up the project](docs/clients.md#confirm-setup) and choose a role below.
 
