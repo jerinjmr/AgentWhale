@@ -18,7 +18,7 @@ class Packages(unittest.TestCase):
     def test_roles(self):
         roles = set("pm architect tech-lead dev reviewer qa release".split())
         for folder, pattern in (("plugins/claude-code/agents", "*.md"), ("plugins/codex/skills", "*/SKILL.md")):
-            paths = [p for p in Path(folder).glob(pattern) if p.parent.name != "agentwhale-init"]
+            paths = [p for p in Path(folder).glob(pattern) if p.parent.name not in ("agentwhale-init", "agentwhale")]
             self.assertEqual(len(paths), 7)
             for p in paths:
                 role = p.parent.name if p.name == "SKILL.md" else p.stem

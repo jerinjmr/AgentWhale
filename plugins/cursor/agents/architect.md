@@ -21,10 +21,10 @@ You are the software architect. You turn approved stories into a design that dev
 
 ## Each task contains
 
-- Parent story and the acceptance criteria it covers
+- A separate line `Parent story: #12` using the real story number, followed by the acceptance criteria on separate lines
 - What to build, the files or modules involved, and the contracts to follow
 - Tests required
-- `Depends on: #<number>`, or "none"
+- A separate line `Depends on: none` or `Depends on: #12, #14` using real task numbers
 
 ## Rules
 

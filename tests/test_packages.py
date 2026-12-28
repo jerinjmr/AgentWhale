@@ -69,12 +69,21 @@ class PackageTests(unittest.TestCase):
             assets = {meta["logo"] if host == "cursor" else "assets/logo.png": 512}
         else:
             skills = {p.parent.name for p in (plugin / "skills").glob("*/SKILL.md")}
-            roles = skills - {"agentwhale-init"}
+            roles = skills - {"agentwhale-init", "agentwhale"}
             self.assertTrue((plugin / meta["onboardingSkill"]).is_file())
             self.assertTrue(meta["requires_local_executor"])
             ui = meta["interface"]
             assets = {ui["logo"]: 512, ui["composerIcon"]: 128}
         self.assertEqual(roles, set(package.ROLES))
+        entry = "coordinate" if host == "claude-code" else "agentwhale"
+        folder = plugin / "skills" / entry
+        skill = (folder / "SKILL.md").read_text(encoding="utf8")
+        self.assertIn("name: " + entry, skill)
+        self.assertNotIn("{{", skill)
+        for verb in ("start", "status", "pause", "continue", "sprint", "release"):
+            self.assertIn(f"**{verb}**", skill)
+        for name in ("coordinate.py", "gate.py", "client.txt"):
+            self.assertTrue((folder / "scripts" / name).is_file())
         for role in roles:
             if host == "codex":
                 path = plugin / "skills" / role / "SKILL.md"

@@ -7,13 +7,14 @@ Edit the [shared core](core) and regenerate the four standalone plugins. Changes
 | Role behavior and descriptions | `core/roles/*.md` |
 | Team rules, project template, CI gates | `core/templates/` |
 | Project setup and budget helpers | `core/scripts/` |
+| Coordinator instructions | `core/coordinate.md.in` |
 | Setup instructions and plugin guides | `core/setup.md.in`, `core/plugin-readme.md.in` |
 | Shared version and metadata | `core/plugin.json` |
 | Client metadata and Claude permissions | `core/claude-code.json`, `core/codex.json`, `core/claude-tools.json` |
 | Format adapters, worker generation and ZIPs | `tools/package.py` |
 | Policies, licenses, assets and lessons | Repository root, `assets/`, `docs/lessons-learned.md` |
 
-Keep the seven role names consistent. The generator creates the Codex worker TOMLs from Dev, Reviewer and QA. Setup is a separate utility. Keep generated files in Git so clients can install directly from the repository.
+Keep the seven role names consistent. The generator creates the Codex worker TOMLs from Dev, Reviewer and QA. Setup and coordination are utilities. Keep generated files in Git so clients can install directly from the repository.
 
 ## Validate locally
 

@@ -1,0 +1,214 @@
+"""Run the packaged entry points and exercise GitHub transitions without network access."""
+import contextlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core.scripts import coordinate as flow
+from core.templates import gate
+from tools import package
+from tools.package import CLIENTS, ROOT
+
+
+def script(host, location=None):
+    skill = "coordinate" if host == "claude-code" else "agentwhale"
+    return (location or ROOT / "plugins" / host) / "skills" / skill / "scripts/coordinate.py"
+
+
+class LocalTests(unittest.TestCase):
+    def test_every_client(self):
+        from zipfile import ZipFile
+        package.build()
+        for host in CLIENTS:
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as folder:
+                version = json.loads(package.source("plugin.json"))["version"]
+                location = Path(folder) / "installed plugin"
+                with ZipFile(ROOT / "dist" / f"agentwhale-{host}-{version}.zip") as archive:
+                    archive.extractall(location)
+                folder = Path(folder) / "target project"
+                folder.mkdir()
+
+                def invoke(*args, ok=True, client=host):
+                    result = subprocess.run([sys.executable, script(client, location if client == host else None), *args],
+                                            capture_output=True, text=True, cwd=folder)
+                    self.assertEqual(result.returncode == 0, ok, result.stderr)
+                    return json.loads(result.stdout) if ok else result.stderr
+
+                subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
+                self.assertEqual(invoke("status")["phase"], "unstarted")
+                invoke("start", ok=False)
+                self.assertEqual(invoke("start", "--check", "unit tests")["role"], "pm")
+                invoke("start", "--check", "replacement", ok=False)
+                self.assertTrue(invoke("pause", client="copilot")["paused"])
+                invoke("continue", "--at", "1", ok=False)
+                invoke("sprint", "--at", "2", "15", ok=False)
+                self.assertTrue(invoke("status", client="cursor")["paused"])
+                self.assertEqual(invoke("continue", "--at", "2", client="codex")["role"], "pm")
+                self.assertEqual(invoke("status")["revision"], 3)
+                if host == "codex":
+                    self.assertEqual(invoke("status")["warnings"], [])
+                    worker = Path(folder) / ".codex/agents/qa.toml"
+                    worker.write_text("owner customization")
+                    self.assertTrue(invoke("status")["warnings"])
+                    self.assertEqual(worker.read_text(), "owner customization")
+                checks = Path(folder) / ".agentwhale/checks.json"
+                self.assertEqual(json.loads(checks.read_bytes()), ["unit tests"])
+                self.assertEqual((Path(folder) / ".codex/agents/dev.toml").exists(), host == "codex")
+                self.assertNotIn("sqlite", subprocess.check_output(
+                    ["git", "status", "--porcelain", "-uall"], cwd=folder, text=True))
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        stack = self.enterContext(contextlib.ExitStack())
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(contextlib.chdir(root))
+        (root / ".git").mkdir()
+        stack.enter_context(patch.object(flow, "git", side_effect=lambda *a: str(
+            root if a[-1] == "--show-toplevel" else root / ".git")))
+        stack.enter_context(patch.object(flow, "initialize"))
+        self.repo = "team/demo"
+        self.merged = set()
+        self.sha = "a" * 40
+        self.labels = ["story"]
+        self.tasks = ["task", "designed"]
+        self.comments = []
+        self.reviews = []
+        self.branch_sha = "b" * 40
+        self.ci = "success"
+        self.s1 = False
+        (root / ".agentwhale").mkdir()
+        (root / ".agentwhale/checks.json").write_text('["test"]')
+        stack.enter_context(patch.object(gate, "api", side_effect=self.api))
+        stack.enter_context(patch.object(gate, "pages", side_effect=self.pages))
+        stack.enter_context(patch.object(gate, "gh", side_effect=lambda *a:
+                            {"login": "worker"} if a == ("api", "user") else
+                            {"nameWithOwner": self.repo, "defaultBranchRef": {"name": "main"}}))
+        self.dependency = stack.enter_context(patch.object(gate, "dependency", return_value="pr/6"))
+        self.call("start --check test")
+
+    def api(self, path):
+        if path.startswith("pulls/"):
+            n = int(path.split("/")[1])
+            return dict(merged=n in self.merged, state="open", draft=False,
+                        base={"ref": "main"}, head={"sha": self.sha},
+                        html_url=f"pr/{n}", body="Fixes #4")
+        if path == "issues/2":
+            return dict(labels=[dict(name=x) for x in self.labels], state="open")
+        if path in ("issues/4", "issues/5"):
+            dep = "none" if path == "issues/4" else "#4"
+            return dict(labels=[dict(name=x) for x in self.tasks], state="open",
+                        body=f"Parent story: #2\nDepends on: {dep}")
+        if path.startswith("issues?"):
+            return [1] if self.s1 else []
+        if path == "branches/main":
+            return {"commit": {"sha": self.branch_sha}}
+        self.fail(path)
+
+    def pages(self, path, key=None):
+        if "/files?" in path:
+            doc = "prd" if path.startswith("pulls/1/") else "architecture"
+            return [{"filename": f"docs/{doc}.md", "status": "added"}]
+        if "/reviews?" in path:
+            return self.reviews
+        if "/comments?" in path:
+            return self.comments
+        if "/check-runs?" in path:
+            return [dict(status="completed" if self.ci else "queued", app={"slug": "github-actions"},
+                         conclusion=self.ci, name="test")]
+        if "/statuses?" in path:
+            return []
+        self.fail(path)
+
+    def call(self, cmd):
+        parts = cmd.split()
+        if parts[0] not in ("start", "pause", "status"):
+            parts.extend(["--at", str(self.call("status")["revision"])])
+        return flow.run(flow.arguments(parts))
+
+    def blocked(self, cmd):
+        before = self.call("status")
+        with self.assertRaises(SystemExit):
+            self.call(cmd)
+        self.assertEqual(self.call("status"), before)
+
+    def plan(self):
+        self.blocked("release")
+        self.blocked("sprint 4")
+        self.call("requirements 1 2")
+        self.blocked("continue")
+        self.merged.add(1)
+        self.blocked("continue")
+        self.labels.append("approved")
+        self.assertEqual(self.call("continue")["role"], "architect")
+        self.call("design 3")
+        self.blocked("continue")
+        self.merged.add(3)
+        self.assertEqual(self.call("continue")["role"], "tech-lead")
+
+    def reports(self, qa="PASS"):
+        self.reviews.append(dict(user={"login": "worker"}, state="COMMENTED",
+                                 commit_id=self.sha, body=f"REVIEW: PASS {self.sha}"))
+        self.comments.append(dict(user={"login": "worker"}, body=f"QA: {qa} {self.sha}"))
+
+    def test_delivery_and_release(self):
+        self.plan()
+        self.assertEqual(self.call("sprint 4")["role"], "dev")
+        self.call("implementation 6")
+        self.reports()
+        self.ci = None
+        waiting = self.call("continue")
+        self.assertIn("waiting", waiting)
+        self.assertEqual(waiting["attempts"], 0)
+        self.ci = "success"
+        self.assertEqual(self.call("continue")["phase"], "merge")
+        self.sha = "c" * 40
+        self.assertEqual(self.call("continue")["reports"], {})
+        self.reports()
+        self.assertEqual(self.call("continue")["phase"], "merge")
+        self.merged.add(6)
+        self.assertEqual(self.call("continue")["phase"], "complete")
+        self.s1 = True
+        self.blocked("release")
+        self.s1 = False
+        self.assertEqual(self.call("release")["candidate"], self.branch_sha)
+        self.branch_sha = "d" * 40
+        self.blocked("continue")
+        self.assertEqual(self.call("release")["candidate"], self.branch_sha)
+
+    def test_rejections_and_wrong_identity(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports()
+        self.comments[0]["user"]["login"] = "stranger"
+        self.assertEqual(self.call("implementation 6")["role"], "qa")
+        self.reports("FAIL")
+        self.assertEqual(self.call("continue")["phase"], "fix")
+        self.assertEqual(self.call("continue")["attempts"], 1)
+        self.sha = "e" * 40
+        self.reports()
+        self.ci = "failure"
+        self.assertEqual(self.call("continue")["phase"], "escalated")
+        self.blocked("release")
+
+    def test_multi_task_dependencies_and_changed_repository(self):
+        self.plan()
+        self.blocked("sprint 4 4")
+        self.s1 = True
+        self.blocked("sprint 4")
+        self.s1 = False
+        self.call("sprint 4 5")
+        self.reports()
+        self.assertEqual(self.call("implementation 6")["phase"], "merge")
+        self.merged.add(6)
+        self.assertEqual(self.call("continue")["tasks"], [5])
+        self.dependency.side_effect = SystemExit("blocked")
+        self.blocked("continue")
+        self.dependency.side_effect = None
+        self.assertEqual(self.call("continue")["role"], "dev")
+        self.repo = "another/repo"
+        self.blocked("continue")

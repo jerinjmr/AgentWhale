@@ -21,6 +21,14 @@ def pages(path, key=None):
     return [item for page in result for item in (page[key] if key else page)]
 
 
+class FailedCI(SystemExit):
+    """A check has returned an explicit failure."""
+
+
+class PendingCI(SystemExit):
+    """One or more checks are missing or inconclusive."""
+
+
 def verify_ci(sha, required):
     checks = pages(f"commits/{sha}/check-runs?per_page=100", "check_runs")
     statuses = pages(f"commits/{sha}/statuses?per_page=100")
@@ -29,14 +37,18 @@ def verify_ci(sha, required):
         latest.setdefault(status["context"], status["state"])
     passed = set()
     failures = [name for name, state in latest.items() if state != "success"]
+    failed = any(state in ("failure", "error") for state in latest.values())
     for run in checks:
+        if run["status"] == "completed" and run["conclusion"] in ("failure", "timed_out"):
+            failed = True
         if run["status"] != "completed" or run["conclusion"] != "success":
             failures.append(run["name"])
         elif run["app"]["slug"] == "github-actions":
             passed.add(run["name"])
     if not required or failures or set(required) - passed:
-        raise SystemExit(f"CI blocked. Missing successful Actions jobs: {sorted(set(required)-passed)}. "
-                         f"Unsuccessful or pending: {failures}")
+        error = FailedCI if failed else PendingCI
+        raise error(f"CI blocked. Missing successful Actions jobs: {sorted(set(required)-passed)}. "
+                    f"Unsuccessful or pending: {failures}")
 
 
 def dependency(number, branch):
@@ -63,11 +75,11 @@ def dependency(number, branch):
     raise SystemExit("Dependency needs a completed issue and a merged closing PR on the default branch")
 
 
-def gate(action, number):
+def gate(action, number, checks_path=None):
     branch = gh("repo", "view", "--json", "defaultBranchRef")["defaultBranchRef"]["name"]
     if action == "dependency":
         return dependency(number, branch)
-    required = json.loads(Path(__file__).with_name("checks.json").read_text(encoding="utf8"))
+    required = json.loads((checks_path or Path(__file__).with_name("checks.json")).read_text(encoding="utf8"))
     if not isinstance(required, list) or not all(isinstance(x, str) and x.strip() for x in required):
         raise SystemExit("Expected a list of required Actions job names")
     if action == "pr":

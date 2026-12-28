@@ -1,0 +1,326 @@
+"""Checkpoint one delivery workflow per Git repository. Never merge or publish."""
+import argparse
+import json
+import re
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+if __package__:
+    from core.templates import gate
+else:
+    import gate  # packaged beside this script
+
+HERE = Path(__file__).resolve().parent
+NEXT = {
+    "discovery": ("pm", "Interview the owner, then record the requirements PR and agreed stories."),
+    "requirements": (None, "Wait for owner merge and approved story labels, then continue."),
+    "architecture": ("architect", "Design approved stories, create tasks and record the design PR."),
+    "design": (None, "Wait for the owner to merge the design, then continue."),
+    "planning": ("tech-lead", "Propose an ordered sprint. Wait for owner selection and delegation."),
+    "assignment": ("tech-lead", "Check the next task and dependencies with continue."),
+    "development": ("dev", "Implement the current issue in isolation and record the PR."),
+    "verification": ("reviewer + qa", "Request missing independent reports on this exact head, then continue."),
+    "fix": ("dev", "Address findings on the same PR, then continue on a new head."),
+    "escalated": (None, "Two rejections. Mark needs-human and wait for an owner fix and new head."),
+    "merge": (None, "Wait for owner merge. Continue to check the closed task and merged head."),
+    "complete": ("tech-lead", "Report sprint results. Choose another sprint or prepare a release."),
+    "release": ("release", "Prepare release notes, verification and rollback. Stop for owner approval."),
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def client():
+    return (HERE / "client.txt").read_text().strip() if not __package__ else "test"
+
+
+def worker_warnings():
+    if client() != "codex":
+        return []
+    warnings = []
+    for worker, marker in (("dev", "Fixes #"), ("qa", "QA: PASS SHA"), ("reviewer", "REVIEW: PASS SHA")):
+        path = Path(".codex/agents") / (worker + ".toml")
+        if (not path.is_file() or path.resolve() != path.absolute()
+                or marker not in path.read_text(encoding="utf8")):
+            warnings.append(f"Review {path} against the current plugin before delegating")
+    return warnings
+
+
+def setup_script():
+    host = client()
+    skill = "init" if host == "claude" else "agentwhale-init"
+    return HERE.parents[1] / skill / "scripts/agentwhale.py"
+
+
+def initialize(checks):
+    host = client()
+    script = setup_script()
+    if not checks:
+        path = Path(".agentwhale/checks.json")
+        require(path.is_file(), "Specify --check JOB for each planned or required CI job")
+        checks = json.loads(path.read_text(encoding="utf8"))
+    require(isinstance(checks, list) and checks and all(isinstance(c, str) and c.strip()
+            for c in checks), "Invalid CI job names")
+    cmd = [sys.executable, str(script), "init", host]
+    subprocess.run(cmd + ["--check=" + c for c in checks], check=True, stdout=sys.stderr)
+
+
+def repository():
+    repo = gate.gh("repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    require(repo["defaultBranchRef"], "Push the reviewed initial commit before planning PRs")
+    return repo["nameWithOwner"], repo["defaultBranchRef"]["name"]
+
+
+def issue(number, *labels):
+    item = gate.api(f"issues/{number}")
+    names = {label["name"] for label in item["labels"]}
+    require("pull_request" not in item and item["state"] == "open" and set(labels) <= names,
+            f"Expected open issue #{number} with labels {labels}")
+    require(not names.intersection({"blocked", "needs-human"}), f"Blocked issue #{number}")
+    return item, names
+
+
+def pull(number, branch):
+    pr = gate.api(f"pulls/{number}")
+    require(pr["base"]["ref"] == branch and (pr["merged"] or pr["state"] == "open"),
+            f"PR #{number} must be open or merged into {branch}")
+    return pr
+
+
+def plan_pr(number, branch, filename):
+    pr = pull(number, branch)
+    files = gate.pages(f"pulls/{number}/files?per_page=100")
+    require(any(f["filename"] == filename and f["status"] != "removed" for f in files),
+            f"PR #{number} must update {filename}")
+    return pr["merged"]
+
+
+def task(s, number, branch, ready=False):
+    item, labels = issue(number, "task")
+    body = item.get("body") or ""
+    parent = re.search(r"(?im)^Parent story:\s*#(\d+)\s*$", body)
+    require(parent and int(parent[1]) in s["stories"], f"Check Parent story: #N on task #{number}")
+    issue(int(parent[1]), "story", "approved")
+    deps = re.search(r"(?im)^Depends on:[ \t]*(none|#\d+(?:,\s*#\d+)*)\s*$", body)
+    require(deps, f"Check Depends on: none or #N, #M on task #{number}")
+    if ready:
+        require(labels.intersection({"ready", "designed", "in-progress", "in-review", "awaiting-merge"}),
+                f"Task #{number} is not ready")
+        for dep in re.findall(r"#(\d+)", deps[1]):
+            gate.dependency(dep, branch)
+
+
+def evidence(number, sha):
+    """Use the latest matching report by the active GitHub account per role."""
+    actor = gate.gh("api", "user")["login"]
+    results = {}
+    for role, endpoint, prefix in (("reviewer", "pulls/%s/reviews", "REVIEW"),
+                                   ("qa", "issues/%s/comments", "QA")):
+        for report in gate.pages(endpoint % number + "?per_page=100"):
+            if (report.get("user") or {}).get("login") != actor:
+                continue
+            if role == "reviewer" and (report["commit_id"] != sha or report["state"] != "COMMENTED"):
+                continue
+            line = (report.get("body") or "").partition("\n")[0].strip()
+            match = re.fullmatch(prefix + r": (PASS|FAIL|CHANGES REQUIRED) " + re.escape(sha), line)
+            if match:
+                results[role] = match[1]
+    return results
+
+
+def reject(s):
+    s["attempts"] += 1
+    s["phase"] = "escalated" if s["attempts"] >= 2 else "fix"
+
+
+def verify(s, branch):
+    number = s["pr"]
+    pr = pull(number, branch)
+    sha = pr["head"]["sha"]
+    require(re.search(rf"(?im)^Fixes #{s['tasks'][0]}\b", pr["body"] or ""),
+            "Implementation PR needs Fixes #N for the active task")
+    if pr["merged"]:
+        require(s["phase"] == "merge" and sha == s["sha"], "Unverified merge. Stop for owner review")
+        url = gate.dependency(str(s["tasks"][0]), branch)
+        require(url == pr["html_url"], "Closing PR mismatch")
+        s["done"].append(s["tasks"].pop(0))
+        s.update(phase="assignment" if s["tasks"] else "complete", attempts=0,
+                 pr=None, sha=None, reports={})
+        return
+    require(not pr["draft"], "Wait for a non-draft PR")
+    task(s, s["tasks"][0], branch, ready=True)
+    if s["sha"] != sha:
+        s.update(sha=sha, reports={}, phase="verification")
+    elif s["phase"] in ("fix", "escalated"):
+        return
+    s["reports"] = evidence(number, sha)
+    s["phase"] = "verification"
+    if any(value != "PASS" for value in s["reports"].values()):
+        reject(s)
+    elif len(s["reports"]) == 2:
+        try:
+            verified = gate.gate("pr", str(number), Path(".agentwhale/checks.json"))
+        except gate.FailedCI:
+            require(pull(number, branch)["head"]["sha"] == sha, "PR changed. Continue again")
+            reject(s)
+        except gate.PendingCI as exc:
+            s["waiting"] = str(exc)
+        else:
+            require(verified == sha, "Changed head. Continue for new reviews")
+            s["phase"] = "merge"
+
+
+def advance(s, args):
+    action, phase = args.action, s["phase"]
+    if action == "pause":
+        s["paused"] = True
+        return
+    if s["paused"]:
+        require(action == "continue", "Paused. Only continue can resume work")
+        s["paused"] = False
+    s.pop("waiting", None)
+    if action == "continue" and phase == "discovery":
+        return
+    repo, branch = repository()
+    require(s.get("repo", repo) == repo and s.get("branch", branch) == branch,
+            "Repository or default branch changed. Check the remote")
+    s.update(repo=repo, branch=branch)
+    if action == "requirements":
+        require(phase in ("discovery", "requirements"), "Not in discovery")
+        plan_pr(args.pr, branch, "docs/prd.md")
+        for n in args.stories:
+            issue(n, "story")
+        s.update(phase="requirements", requirements=args.pr, stories=args.stories)
+    elif action == "design":
+        require(phase in ("architecture", "design"), "Requirements approval needed")
+        require(args.pr != s["requirements"], "Use a separate design PR")
+        plan_pr(args.pr, branch, "docs/architecture.md")
+        s.update(phase="design", design=args.pr)
+    elif action == "sprint":
+        require(phase in ("planning", "complete"), "Complete planning or the active sprint first")
+        require(len(set(args.tasks)) == len(args.tasks), "Duplicate task")
+        for n in args.tasks:
+            task(s, n, branch, ready=False)
+        s.update(phase="development", tasks=args.tasks, sprint=s["sprint"] + 1)
+    elif action == "implementation":
+        if phase in ("verification", "fix", "merge"):
+            previous = gate.api(f"pulls/{s['pr']}")
+            require(previous["state"] == "closed" and not previous["merged"],
+                    "Replace only a closed, unmerged PR")
+            s.update(sha=None, reports={})
+        else:
+            require(phase == "development", "No task awaiting implementation")
+        s["pr"] = args.pr
+        verify(s, branch)
+    elif action == "release":
+        require(phase in ("complete", "release"), "Complete the sprint before release preparation")
+        sha = gate.gate("release", None, Path(".agentwhale/checks.json"))
+        s.update(phase="release", candidate=sha)
+    elif action == "continue":
+        if phase == "requirements":
+            require(plan_pr(s["requirements"], branch, "docs/prd.md"), "Awaiting requirements merge")
+            for n in s["stories"]:
+                issue(n, "story", "approved")
+            s["phase"] = "architecture"
+        elif phase == "design":
+            require(plan_pr(s["design"], branch, "docs/architecture.md"), "Awaiting design merge")
+            s["phase"] = "planning"
+        elif phase in ("verification", "fix", "merge", "escalated"):
+            verify(s, branch)
+        elif phase == "release":
+            require(gate.gate("release", None, Path(".agentwhale/checks.json")) == s["candidate"],
+                    "Candidate changed. Run release again and request fresh approval")
+    if s["phase"] == "development" or phase == "assignment":
+        require(not gate.api("issues?state=open&labels=S1&per_page=1"), "Open S1 blocks new work")
+        task(s, s["tasks"][0], branch, ready=True)
+        s["phase"] = "development"
+
+
+def positive(value):
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("Use a positive issue or PR number")
+    return number
+
+
+def arguments(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    start = commands.add_parser("start")
+    start.add_argument("--check", action="append")
+    start.add_argument("--new", action="store_true", help="Begin a new cycle after a completed sprint")
+    commands.add_parser("status")
+    commands.add_parser("pause")
+    for name in ("continue", "sprint", "release", "requirements", "design", "implementation"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--at", type=int, required=True, help="Revision from status")
+        if name in ("requirements", "design", "implementation"):
+            cmd.add_argument("pr", type=positive)
+        if name == "requirements":
+            cmd.add_argument("stories", type=positive, nargs="+")
+        if name == "sprint":
+            cmd.add_argument("tasks", type=positive, nargs="+")
+    return parser.parse_args(argv)
+
+
+def run(args):
+    root = Path(git("rev-parse", "--show-toplevel")).resolve()
+    require(Path.cwd() == root, "Run from the Git project root")
+    folder = Path(git("rev-parse", "--git-common-dir")).resolve()
+    db = folder / "agentwhale-v1.sqlite"
+    require(not db.is_symlink() and (not db.exists() or db.stat().st_nlink == 1), "Unsafe state path")
+    if not db.exists() and args.action != "start":
+        require(args.action == "status", "Run start first")
+        return {"phase": "unstarted", "next": "Run start"}
+    mode = {"start": "rwc", "status": "ro"}.get(args.action, "rw")
+    with closing(sqlite3.connect(db.as_uri() + "?mode=" + mode, uri=True)) as conn, conn:
+        if args.action == "start":
+            conn.execute("CREATE TABLE IF NOT EXISTS workflow (id INTEGER PRIMARY KEY, data TEXT)")
+        row = conn.execute("SELECT data FROM workflow WHERE id=1").fetchone()
+        s = json.loads(row[0]) if row else {}
+        revision = s.get("revision", 0)
+        if args.action == "start":
+            require(not s or (args.new and not s["paused"] and s["phase"] in ("complete", "release")),
+                    "Existing workflow. Check status and continue instead")
+            initialize(args.check)
+            s = dict(phase="discovery", paused=False, tasks=[], done=[], sprint=0,
+                     attempts=0, reports={}, sha=None, pr=None)
+        elif not s:
+            require(args.action == "status", "Run start first")
+            return {"phase": "unstarted", "next": "Run start"}
+        elif args.action != "status":
+            require(args.action == "pause" or args.at == revision, "Stale revision. Refresh status")
+            advance(s, args)
+        if args.action != "status":
+            s["revision"] = revision + 1
+            if row:
+                changed = conn.execute("UPDATE workflow SET data=? WHERE id=1 AND data=?",
+                                       (json.dumps(s), row[0]))
+                require(changed.rowcount == 1, "State changed. Refresh status")
+            else:
+                conn.execute("INSERT INTO workflow VALUES (1, ?)", (json.dumps(s),))
+    role, instruction = NEXT[s["phase"]]
+    if s["paused"]:
+        role, instruction = None, "Paused. Resume only at the owner's request."
+    elif s.get("waiting"):
+        role, instruction = None, "Wait for CI and continue."
+    elif s["phase"] == "verification":
+        role = " + ".join(r for r in ("reviewer", "qa") if r not in s["reports"])
+    return dict(s, role=role, next=instruction, warnings=worker_warnings())
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(arguments(sys.argv[1:])), indent=2))
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Workflow blocked. Check setup and GitHub access: {error}") from error

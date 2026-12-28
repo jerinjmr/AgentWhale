@@ -19,7 +19,7 @@
       "Interactive"
     ],
     "defaultPrompt": [
-      "Set up AgentWhale in this repository and ask which CI jobs to require.",
+      "Use $agentwhale start to plan a project and ask which CI jobs to require.",
       "Use the PM role to interview me about a feature.",
       "Use the reviewer to inspect a pull request I choose."
     ]

@@ -63,7 +63,7 @@ Run `copilot plugin list` to confirm the installed version. In VS Code, open the
 
 ### Confirm setup
 
-Request the setup skill from the [project guide](../README.md#start-a-project). Check `.agentwhale/checks.json` against your workflow's job names. If your client cannot locate the skill, you can run its bundled helper directly from the target project. For example, replace the path in this command with the absolute path to the installed Copilot plugin.
+Use [start](../README.md#start-a-project) for coordinated work. For setup alone use `/agentwhale:init` in Claude Code, `$agentwhale-init` in Codex or request the `agentwhale-init` skill in Grok Build or Copilot. Specify the exact GitHub Actions job names for PRs and default branch pushes. Check `.agentwhale/checks.json` against your workflow's job names. If your client cannot locate the skill, you can run its bundled helper directly from the target project. For example, replace the path in this command with the absolute path to the installed Copilot plugin.
 
 ```sh
 python "/path/to/copilot/skills/agentwhale-init/scripts/agentwhale.py" init copilot --check test
