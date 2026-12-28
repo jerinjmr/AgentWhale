@@ -34,6 +34,8 @@ The gate requires every configured Actions job and rejects pending, failed, skip
 
 ## Budgeted runs
 
+The [automation worker](automation.md#costs-and-recovery) charges the shared ledger a fixed allocation per launch across all four providers. This section covers direct noninteractive runs.
+
 The optional launcher supports Claude Code and Codex only. Use provider spending controls for Grok Build and Copilot. For supported noninteractive tasks, set a weekly USD limit once per local OS account. These examples use a $25 limit and reserve $2 for one run.
 
 ```sh
@@ -56,6 +58,6 @@ This is a launch limit for wrapped runs. Direct CLI sessions, other machines and
 
 ## Upgrades
 
-For 0.4.0, follow the [worker migration steps](coordinator.md#upgrading-from-030) before running a sprint.
+For upgrades from 0.3.0, follow the [worker migration steps](coordinator.md#upgrading-from-030) before running a sprint.
 
 For Grok Build, replace the local plugin directory with a fresh copy after saving any edits elsewhere. For other clients, refresh the marketplace and reinstall the plugin as needed. Rerun the [setup command](../README.md#start-a-project) for each client. This also adds the local helpers to projects initialized with v0.1.0. Compare preserved files with the new templates and merge changes through a PR. Keep project facts and lessons. Do not overwrite custom worker definitions or existing repository protections.

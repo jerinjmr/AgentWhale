@@ -301,7 +301,7 @@ def run(args):
         elif args.action != "status":
             require(args.action == "pause" or args.at == revision, "Stale revision. Refresh status")
             advance(s, args)
-        if args.action != "status":
+        if args.action != "status" and (not row or s != json.loads(row[0])):
             s["revision"] = revision + 1
             if row:
                 changed = conn.execute("UPDATE workflow SET data=? WHERE id=1 AND data=?",

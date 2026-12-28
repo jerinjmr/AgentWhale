@@ -82,7 +82,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("{{", skill)
         for verb in ("start", "status", "pause", "continue", "sprint", "release"):
             self.assertIn(f"**{verb}**", skill)
-        for name in ("coordinate.py", "gate.py", "client.txt"):
+        for name in ("coordinate.py", "gate.py", "client.txt", "automation.py", "automation.toml", "executor.py", "budget.py"):
             self.assertTrue((folder / "scripts" / name).is_file())
         for role in roles:
             if host == "codex":

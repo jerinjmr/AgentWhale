@@ -8,4 +8,6 @@ In a trusted Git repository, try `Use the agentwhale skill with command start` w
 
 Review generated files before committing. Ask for the AgentWhale PM agent to start the interview. If the host cannot delegate, start a fresh session for each role with the issue or pull request number.
 
+Manual coordination is the default. Ask for `Use the agentwhale skill with command automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
+
 [Guide](https://github.com/jerinjmr/AgentWhale#install) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [License](LICENSE)

@@ -1,0 +1,42 @@
+# Local only. Edit this copy in the Git common directory, never a PR's copy.
+mode = "manual" # manual | monitor | supervised | autonomous
+repository = "" # owner/name
+actor = "" # authenticated GitHub worker login
+interval_seconds = 120
+timeout_seconds = 900
+max_rejections = 2
+max_parallel_developers = 1 # 2 or 3 requires a reference feature and disjoint task_paths
+reference_feature = "" # owner-confirmed merged reference path
+max_parallel_workers = 1 # 2 allows concurrent Reviewer and QA
+max_runs_per_week = 10
+reserve_usd = "2.00" # also configure the shared weekly ledger
+auto_triage = false
+auto_plan = false
+auto_assign = false
+auto_implement = false
+auto_review = false
+auto_test = false
+auto_fix = false
+auto_release = false # preparation only
+publish_pr_work = false # push scoped changes and submit review/QA reports
+approved_tasks = [] # ordered task numbers explicitly authorized by the owner
+allowed_paths = [] # e.g. ["src/", "tests/"]
+test_command = [] # e.g. ["python", "-m", "unittest", "discover", "-s", "tests"]
+notify_bell = false
+
+# Each role may use claude, codex, grok or copilot.
+[providers]
+pm = "codex"
+architect = "codex"
+tech-lead = "codex"
+dev = "codex"
+reviewer = "codex"
+qa = "codex"
+release = "codex"
+
+[task_paths]
+# "12" = ["src/invoices/"]
+# "14" = ["src/customers/"]
+
+[models]
+# dev = "your-model-id"

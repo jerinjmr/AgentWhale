@@ -1,6 +1,6 @@
 # Coordinating a project
 
-The coordinator is a skill that routes work to the seven existing roles. It runs while you interact with your client. It keeps one workflow per Git checkout, shared by linked worktrees. No background service, scheduled model calls or automatic publishing.
+The coordinator is a skill that routes work to the seven existing roles. It runs while you interact with your client. It keeps one workflow per Git checkout, shared by linked worktrees. Manual mode is the default. An [optional local worker](automation.md) can poll GitHub, queue role assignments and run approved work between sessions.
 
 ## Commands
 
