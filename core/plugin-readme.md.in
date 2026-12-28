@@ -2,7 +2,7 @@
 
 # AgentWhale for {{client}}
 
-Plan a feature with PM and Architect. Ask the Tech Lead to coordinate Dev, Reviewer and QA. Release prepares a verified candidate and rollback plan. You approve stories, merges and publication.
+An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You decide what to merge and when to release.
 
 Open a trusted local Git repository and {{prompt}}. Replace test with the exact Actions job name. Setup requires Python 3.11+ and Git. Use an authenticated GitHub CLI for online tasks.
 

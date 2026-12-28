@@ -2,7 +2,7 @@
 
 ## Listing copy
 
-**AgentWhale** brings seven engineering roles to a GitHub repository. Interview a PM about a feature, turn approved stories into tasks, then have Dev, Reviewer and QA check a change independently. The Tech Lead coordinates delivery and Release prepares a rollback plan. The owner controls merges and publication.
+An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You decide what to merge and when to release.
 
 Requires a local Git checkout and Python 3.11+. For online work, authenticate the GitHub CLI. No AgentWhale account or hosted service is required. Use the [logo](../assets/logo.png), [guide](../README.md#install), [support channel](https://github.com/jerinjmr/AgentWhale/issues), [privacy policy](../PRIVACY.md) and [terms](../TERMS.md).
 
