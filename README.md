@@ -6,7 +6,7 @@
 
 Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Grok Build (Cursor), or GitHub Copilot.
 
-[How it works](#how-it-works) · [Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
+[How it works](docs/how-it-works.md) · [Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
 
 ## Why AgentWhale?
 
@@ -15,28 +15,6 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 - **Stay in control.** You approve the scope, merge pull requests, and decide when to ship.
 
 No AgentWhale account or server required.
-
-## How it works
-
-```mermaid
-flowchart TD
-    PM[Product Manager] -->|You approve the scope| Arch[Architect]
-    Arch -->|You approve the design| Lead[Tech Lead]
-    Lead -->|Assign task| Dev[Developer]
-    Dev --> Review[Code Reviewer]
-    Dev --> QA[QA Engineer]
-    Review --> Check{Review, QA and CI}
-    QA --> Check
-    Check -->|Fix needed| Dev
-    Check -->|All pass| Merge([You merge])
-    Merge -->|Sprint complete| Release[Release Engineer]
-    Release --> Ship([You approve release])
-
-    classDef owner fill:#ccfbf1,stroke:#0f766e,color:#134e4a
-    class Merge,Ship owner
-```
-
-The [coordinator](docs/coordinator.md) saves progress between sessions. Each code change needs fresh review and QA.
 
 ## Meet the seven agents
 
