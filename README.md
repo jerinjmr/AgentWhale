@@ -13,6 +13,7 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 - **Plan together.** PM and Architect refine requirements. Tech Lead checks feasibility and assigns work.
 - **Build in parallel.** Up to five developers can tackle independent tasks while Reviewer and QA check each PR.
 - **Choose how each role runs.** Set its automation mode, provider, model and weekly budget.
+- **[Approve plans in chat](docs/coordinator.md#approve-a-plan-in-chat).** Review the exact PR and stories, then authorize the merge and label changes in one reply.
 - **Stay in control.** Track decisions, bugs and CI in a local dashboard. You approve scope, merges and releases.
 
 [Compare automation modes](docs/automation.md)

@@ -79,4 +79,4 @@ Start a fresh session with the intended agent and paste a handoff like this one,
 
 > Use AgentWhale QA to verify PR 13 for issue 12. Confirm the current head matches the supplied commit SHA before testing. Report evidence for each acceptance criterion and stop if the commit changes. Do not merge.
 
-Run Reviewer independently on the same commit. If the host cannot delegate, start each role manually. Share the issue, PR, and commit with each role, then return both results to the Tech Lead. A changed commit needs fresh evidence. Only the owner merges or approves publication.
+Run Reviewer independently on the same commit. If the host cannot delegate, start each role manually. Share the issue, PR, and commit with each role, then return both results to the Tech Lead. A changed commit needs fresh evidence. Implementation merges and publication decisions stay with the owner. See [planning approvals](coordinator.md#approve-a-plan-in-chat).

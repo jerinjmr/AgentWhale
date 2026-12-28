@@ -49,7 +49,7 @@ If the Tech Lead cannot delegate, use the [manual handoff](clients.md#switching-
 
 ### From idea to release
 
-1. **Plan.** The PM drafts requirements and stories. Merge the requirements document and apply the `approved` label to the stories you accept.
+1. **Plan.** The PM drafts requirements and stories. Use [chat approval](coordinator.md#approve-a-plan-in-chat) or merge the requirements document and apply the `approved` label to the stories you accept.
 2. **Design.** The Architect records decisions and breaks approved stories into tasks. Review and merge the design before implementation.
 3. **Build.** Ask the Tech Lead to delegate to Dev, Reviewer, and QA. Dev works in an isolated Git worktree and opens a pull request with tests.
 4. **Verify.** Reviewer checks the code and QA tests the acceptance criteria. Both must pass the latest commit. Check CI before you merge.

@@ -15,6 +15,18 @@ Start in a trusted local Git repository with Git, Python 3.11+ and your [install
 | `$agentwhale sprint Delegate tasks 12 and 14 to Dev, Reviewer and QA` | Checks the ordered task list and starts one task at a time. Replace the example numbers with yours. |
 | `$agentwhale release` | Checks the default branch, CI and critical bugs, then asks Release to prepare a candidate and rollback plan. |
 
+## Approve a plan in chat
+
+At the requirements or design checkpoint, ask for `$agentwhale preview`. Check the repository, owner account, diff, PR head and story list. When the coordinator explicitly asks whether to merge and update the listed stories, reply **Approved** to that preview. You can still use GitHub directly.
+
+The coordinator rechecks the active revision, identity, base and head commits, PR metadata, configured CI and story snapshots. Only a clean same-repo planning PR can be squash-merged. Eligible files are the expected planning document, the project brief in `.agentwhale/project.md` and, for design, decision records in `docs/adr/`. Review project settings carefully. Required GitHub reviews still apply. An implementation PR or release cannot use this command.
+
+Requirements approval changes each listed open story from `spec-review` to `approved`, preserving unrelated labels. Design approval changes no labels. A preview expires in 15 minutes. A new preview replaces it. A submitted decision is single-use. Changed scope needs fresh review.
+
+**Trust boundary.** Use a trusted interactive session signed in as the personal repository owner or an organization repository administrator. The host interprets your reply and attests to it. The CLI cannot authenticate chat authors or prove consent independently. Anyone with access to this local account and its GitHub credentials can invoke the CLI. Keep privileged credentials away from unattended workers. Existing project restrictions still apply. When upgrading, review the [team rule changes](../core/templates/TEAM.md) with the owner before enabling this path.
+
+**Recovery.** GitHub merging and label changes are separate operations. Run `$agentwhale approvals` for recent local events, then inspect the actual PR and stories. If the merge succeeded but a label write failed, reconcile remaining labels manually after checking each story. Run `continue` to verify the result. Do not repeat a merge after a timeout. The ordinary worker has no approval command.
+
 ## From idea to release
 
 1. **Start locally.** Review the generated files before trusting them. For an empty repo, create a GitHub remote and push a reviewed initial commit before opening a PR. Configure a real Actions job for pull requests and default branch pushes. Naming a job during setup does not create a workflow. Authenticate with `gh auth login` and confirm the repository and account. Approve label creation separately.
