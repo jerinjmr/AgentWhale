@@ -10,11 +10,10 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 
 ## Features
 
-- **Seven roles, one workflow.** Carry requirements, issues and decisions across four coding clients.
-- **Choose your automation level.** Run manually, monitor GitHub, approve each job, or automate selected tasks.
-- **Pick a model per role.** Route development, review and QA to different providers.
-- **Keep work moving.** An optional worker checks CI, detects new PRs and bugs, and resumes after merges.
-- **Stay in control.** Track jobs in a local dashboard, limit runs and spending allocations, and keep final merge and release decisions.
+- **Plan together.** PM and Architect refine requirements. Tech Lead checks feasibility and assigns work.
+- **Build in parallel.** Up to five developers can tackle independent tasks while Reviewer and QA check each PR.
+- **Choose how each role runs.** Set its automation mode, provider, model and weekly budget.
+- **Stay in control.** Track decisions, bugs and CI in a local dashboard. You approve scope, merges and releases.
 
 [Compare automation modes](docs/automation.md)
 
@@ -48,7 +47,7 @@ Open a Git repository and give AgentWhale a goal. It sets up your project and st
 
 Use `status`, `pause`, or `continue` with the same entry point. After you approve the plan, use `sprint` to coordinate delivery and `release` to prepare a candidate. [How the coordinator works](docs/coordinator.md)
 
-Automation starts in manual mode. [Set up a worker](docs/automation.md#quick-start) to monitor GitHub between sessions.
+New workers default to **Autonomous**. Jobs and GitHub writes stay off until you enable them. [Set up a worker](docs/automation.md#quick-start) to monitor GitHub between sessions.
 
 Prefer to run individual roles? [Set up the project](docs/clients.md#confirm-setup) and choose a role below.
 

@@ -8,6 +8,6 @@ In a trusted Git repository, try `/agentwhale:coordinate start` with a feature i
 
 Review generated files before committing. Start the interview with `claude --agent agentwhale:pm`. If the host cannot delegate, start a fresh session for each role with the issue or pull request number.
 
-Manual coordination is the default. Ask for `/agentwhale:coordinate automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
+New worker settings default to autonomous with all jobs off. Ask for `/agentwhale:coordinate automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
 
 [Guide](https://github.com/jerinjmr/AgentWhale#install) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [License](LICENSE)
