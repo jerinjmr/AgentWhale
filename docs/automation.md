@@ -4,10 +4,10 @@ The optional Python worker uses the same seven roles and local checkpoint as the
 
 | Mode | Checks GitHub | Advances checkpoints | Launches model jobs |
 | --- | --- | --- | --- |
-| `manual` (default) | On request | On request | Only in your interactive session |
+| `manual` | On request | On request | Only in your interactive session |
 | `monitor` | Yes | Preview only | Never |
 | `supervised` | Yes | When checks pass | After you allow each job |
-| `autonomous` | Yes | When checks pass | Only enabled jobs, within configured limits |
+| `autonomous` (default) | Yes | When checks pass | Only enabled jobs, within configured limits |
 
 **You approve scope, design, sprint tasks, merges and production releases.** An approval review triggers a fresh check. The worker never merges PRs, adds approval labels, changes branch protection or deploys software.
 
@@ -54,7 +54,53 @@ publish_pr_work = false
 - **Publish PR work.** Only enable `publish_pr_work` if you authorize pushing task branches, opening PRs and posting verdicts. It also needs a Git author identity, GitHub write permissions and working CI. Fixes target the worker's own `issue-N-agentwhale` branch. Local-only reports are not GitHub verdicts. A completed preview is never published retroactively.
 - **Triage and release.** `auto_triage` investigates open issues labeled `bug` once per issue, including existing ones. Findings stay local. `auto_release` prepares notes and rollback guidance after the release gate passes.
 
-Start with one developer. For two or three independent tasks, set `max_parallel_developers`, identify the owner-confirmed merged `reference_feature`, and reserve disjoint subsets of `allowed_paths` under `[task_paths]`. For example, use `"12" = ["src/invoices/"]` and `"14" = ["src/customers/"]`. The worker can prepare independent PRs together. It verifies and advances them in sprint order.
+## Role settings
+
+New configurations use **autonomous** mode with every job and GitHub write disabled. Existing configurations retain their mode. Add the following top-level keys above the first table and append the role tables at the end. Edit existing keys in place. This example assumes you have approved a reference implementation and configured the jobs, tests and path limits above.
+
+```toml
+collaboration = true
+max_rounds = 2
+max_parallel_workers = 5
+reference_feature = "src/invoices/"
+
+[roles.pm]
+mode = "supervised"
+
+[roles.dev]
+mode = "autonomous"
+provider = "codex"
+min_instances = 1
+max_instances = 3
+dynamic_allocation = true
+weekly_budget_usd = 30
+allow_publish = false
+
+[roles.reviewer]
+max_instances = 2
+
+[roles.qa]
+max_instances = 2
+
+[roles.release]
+mode = "manual"
+```
+
+- Use any of the seven keys in `[providers]`. Each role inherits the project mode and can override its `provider`, `model`, mode, weekly allocation and publishing permission. Project manual and monitor modes stop all dispatch. In active projects, manual and monitor roles never launch jobs. Supervised roles require `allow ID` for each model call. Owner-approved checkpoint transitions are separate from model jobs.
+- The global run limit, budget, job switches, path restrictions and publishing switch always apply. The role allocation counts reservations in this checkout per UTC ISO week, including failed launches. It supplements the shared ledger. These limits track reservations, not provider invoices.
+- The worker gives ready roles their minimum share first, then fills remaining slots up to the global limit. No idle agents are started. The ceilings are five Dev, two Reviewer, three QA, and one each for the other roles. Start with one Dev. A larger Dev limit requires an owner-confirmed merged reference.
+
+## Collaboration and allocation
+
+With `collaboration` and `auto_plan`, PM drafts requirements and Architect challenges feasibility. For design, PM and Tech Lead independently review the Architect's proposal. Register the actual planning PRs with the coordinator. The worker repeats the review on the PR diff before advancing. Drafts and revisions stay in the dashboard. Apply agreed changes to the PR yourself. A changed head requires fresh evidence.
+
+Tech Lead proposes the sprint and PM checks priorities. Only your approved task list can start automatically. After delivery, QA summarizes verified commits, Tech Lead checks integration and PM assesses acceptance. A retrospective with Tech Lead, PM and Architect precedes automatic release preparation or the next sprint. Reviewers can request revision or escalate. A missing role, escalation or exhausted round limit stops that automatic handoff. Use `automation history` to inspect completed decisions across rounds. Resolve blockers interactively. Set a realistic run budget for these additional jobs. The interactive coordinator remains available.
+
+With `collaboration` and `auto_fix`, Tech Lead routes implementation failures to Dev. PM, Architect or QA investigate requirement, design or test issues for owner action. Business decisions and repeated failures go to you.
+
+For dynamic allocation, set `dynamic_allocation = true` under `[roles.dev]`. The scheduler orders approved tasks by dependencies, then checks readiness and free paths each poll. Use a line like `Paths: src/invoices/, tests/invoices/` in a task. Local `[task_paths]` overrides this line. All paths must fit `allowed_paths`. Missing ownership reserves the whole scope. Conflicting modules wait. Without dynamic allocation, parallel developers need explicit disjoint task paths.
+
+Matching PRs can receive independent review and QA before their turn. CI checks, fixes and owner merges advance in sprint order. Each poll waits for its batch to finish. A local patch needs manual publication if writes are disabled.
 
 ## Providers and permissions
 

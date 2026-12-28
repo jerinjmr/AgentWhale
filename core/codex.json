@@ -5,7 +5,7 @@
     "shortDescription": "Open-source AI team for software engineering",
     "developerName": "jerinjmr",
     "category": "Developer Tools",
-    "longDescription": "An open-source team of AI agents for software engineering. Coordinate seven roles, monitor GitHub, and choose manual, supervised or autonomous work. You control merges and releases.",
+    "longDescription": "An open-source team of AI agents for software engineering. Coordinate seven roles, assign independent tasks in parallel and choose automation per role. You control merges and releases.",
     "websiteURL": "https://github.com/jerinjmr/AgentWhale",
     "supportURL": "https://github.com/jerinjmr/AgentWhale/issues",
     "privacyPolicyURL": "https://github.com/jerinjmr/AgentWhale/blob/main/PRIVACY.md",

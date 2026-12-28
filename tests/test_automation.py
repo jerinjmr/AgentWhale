@@ -166,6 +166,149 @@ class Polling(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tick()
 
+
+    def policies(self, text):
+        with self.runner.file.open("a", encoding="utf8") as out:
+            out.write("\n" + text + "\n")
+
+    def test_policy_and_budget(self):
+        self.plan()
+        self.call("sprint 4")
+        self.pr = True
+        self.configure(publish_pr_work=True)
+        self.policies('''[roles.qa]
+mode = "supervised"
+provider = "claude"
+model = "example"
+allow_publish = false
+[roles.reviewer]
+weekly_budget_usd = 1''')
+        self.tick()
+        self.execute.assert_not_called()
+        self.runner.db.execute("UPDATE jobs SET state='ready' WHERE state='pending'")
+        self.tick()
+        job, cfg = self.execute.call_args.args[:2]
+        self.assertEqual(job["role"], "qa")
+        self.assertEqual(cfg["providers"]["qa"], "claude")
+        self.assertEqual(cfg["models"]["qa"], "example")
+        self.assertFalse(cfg["publish_pr_work"])
+        self.assertEqual(self.runner.dashboard()["allocated_usd"], {"qa": 2})
+
+    def test_monitor_role_and_legacy_config(self):
+        self.bug = True
+        self.policies('[roles.tech-lead]\nmode = "monitor"')
+        self.tick()
+        self.execute.assert_not_called()
+        self.configure(mode="supervised")
+        self.runner.file.write_text("\n".join(x for x in self.runner.file.read_text().splitlines()
+                                              if not x.startswith(("[roles]", "max_rounds", "collaboration"))))
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "pending")
+        self.assertFalse(self.runner.cfg["collaboration"])
+
+    def test_invalid_policy(self):
+        for entry in ('[roles.dev]\nmax_instances = 6', '[roles.qa]\nmax_instances = 4',
+                      '[roles.admin]', '[roles.pm]\nallow_publish = "no"', '[roles.dev]\nmax_instances = 2'):
+            self.configure()
+            self.policies(entry)
+            with self.assertRaises(ValueError):
+                self.tick()
+
+    def test_revision_loop_and_bound(self):
+        self.configure(auto_plan=True, collaboration=True)
+        self.execute.side_effect = [json.dumps(dict(verdict=v, summary="check tax rounding"))
+                                    for v in ("PASS", "REVISE", "PASS", "REVISE")]
+        for _ in range(6):
+            self.tick()
+        jobs = [c.args[0] for c in self.execute.call_args_list]
+        self.assertEqual([j["role"] for j in jobs], ["pm", "architect"] * 2)
+        self.assertEqual(jobs[2]["feedback"][1]["summary"], "check tax rounding")
+        self.assertIn("Owner decision", json.dumps(self.runner.dashboard()["notifications"]))
+
+    def test_collaboration_gates_sprint(self):
+        self.plan()
+        self.configure(auto_plan=True, auto_assign=True, approved_tasks=[4], collaboration=True)
+        self.execute.return_value = json.dumps(dict(verdict="PASS", summary="ready"))
+        self.assertEqual(self.tick()["phase"], "planning")
+        self.assertEqual(self.tick()["phase"], "planning")
+        self.assertEqual(self.tick()["phase"], "development")
+        self.assertEqual([c.args[0]["role"] for c in self.execute.call_args_list], ["tech-lead", "pm"])
+
+    def test_dynamic_dependency_and_scope(self):
+        self.plan()
+        self.configure(auto_assign=True, approved_tasks=[5, 4], allowed_paths=["src/"],
+                       auto_implement=True, reference_feature="src/demo")
+        self.policies('[roles.dev]\ndynamic_allocation = true\nmax_instances = 5')
+        original = self.api
+
+        def scoped(path):
+            item = original(path)
+            if path in ("issues/4", "issues/5"):
+                item["body"] += "\nPaths: src/task" + path[-1] + "/"
+            return item
+
+        with patch.object(auto.gate, "api", side_effect=scoped):
+            self.assertEqual(self.tick()["tasks"], [4, 5])
+            self.execute.assert_called_once()
+            self.assertEqual(self.execute.call_args.args[1]["allowed_paths"], ["src/task4/"])
+            with self.assertRaises(ValueError):
+                auto.team.scope(self.runner.cfg, 5, "Paths: src/../credentials")
+            with self.assertRaises(ValueError):
+                auto.team.ordered({4: "Depends on: #5", 5: "Depends on: #4"})
+
+    def test_dynamic_skips_conflicts_and_reviews_secondary_pr(self):
+        self.plan()
+        self.configure(auto_assign=True, approved_tasks=[4, 5, 7], allowed_paths=["src/"],
+                       auto_implement=True, reference_feature="src/demo")
+        self.policies('[roles.dev]\ndynamic_allocation = true\nmax_instances = 2')
+        original = self.api
+
+        def scoped(path):
+            if path in ("issues/4", "issues/5", "issues/7"):
+                item = original("issues/4")
+                item["body"] += "\nPaths: " + ("src/b/" if path == "issues/7" else "src/a/")
+                return item
+            item = original(path)
+            if path == "pulls/6":
+                item["body"] = "Fixes #7"
+            return item
+
+        with patch.object(self, "api", scoped), patch.object(auto.gate, "api", side_effect=scoped):
+            self.tick()
+            self.assertCountEqual([c.args[0]["issues"] for c in self.execute.call_args_list], [[4], [7]])
+            self.pr = True
+            self.execute.reset_mock()
+            self.assertEqual(self.tick()["phase"], "development")
+            self.assertCountEqual([c.args[0]["kind"] for c in self.execute.call_args_list], ["review", "test"])
+
+    def test_defect_routing_stops_at_specialist(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports("FAIL")
+        self.pr = True
+        self.configure(collaboration=True, auto_fix=True, allowed_paths=["src/"])
+        self.execute.side_effect = [json.dumps(dict(verdict=v, summary="requirement unclear"))
+                                    for v in ("pm", "ESCALATE")]
+        for _ in range(3):
+            self.assertEqual(self.tick()["phase"], "fix")
+        self.assertEqual([c.args[0]["role"] for c in self.execute.call_args_list], ["tech-lead", "pm"])
+
+    def test_acceptance_then_retro(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports()
+        self.pr = True
+        self.assertEqual(self.tick()["phase"], "merge")
+        self.configure(collaboration=True, auto_plan=True)
+        self.merged.add(6)
+        self.execute.return_value = json.dumps(dict(verdict="PASS", summary="delivered"))
+        for _ in range(5):
+            self.assertEqual(self.tick()["phase"], "complete")
+        jobs = [c.args[0] for c in self.execute.call_args_list]
+        self.assertCountEqual([j["kind"] for j in jobs], ["complete-qa", "complete-pm",
+                            "complete-tech-lead", "retro-tech-lead", "retro-pm", "retro-architect"])
+        self.assertEqual(jobs[0]["evidence"]["verified"][0]["sha"], self.sha)
+
     def test_run_cap_and_deduplication(self):
         self.plan()
         self.configure(max_runs_per_week=1)
@@ -253,9 +396,24 @@ class AdapterTests(unittest.TestCase):
             self.assertIn("Passed configured tests", output)
             self.assertIn("diff --git a/src/test.py", output)
 
+    def test_team_job_cannot_publish_or_run_tests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            job = dict(role="qa", stage="complete", kind="complete-qa", assignment="Inspect evidence")
+            cfg = dict(providers={"qa": "codex"}, models={}, reserve_usd="1", timeout_seconds=10,
+                       publish_pr_work=True)
+            response = dict(verdict="REVISE", summary="missing evidence")
+            with (patch.object(executor, "snapshot", return_value=contextlib.nullcontext((work, work))),
+                  patch.object(executor, "context", return_value={}),
+                  patch.object(executor, "invoke", return_value=json.dumps(response)),
+                  patch.object(executor, "test_copy", side_effect=AssertionError)):
+                self.assertEqual(json.loads(executor.execute(job, cfg, self.fail, lambda: None)), response)
+            with self.assertRaises(ValueError):
+                auto.team.decision(response, "route")
+
     def test_timeout(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             executor.invoke([sys.executable, "-c", "import time;time.sleep(5)"], Path.cwd(), 0.1)
 
     def test_default_config_is_inert(self):
-        self.assertEqual(auto.settings(auto.TEMPLATE)["mode"], "manual")
+        self.assertEqual(auto.settings(auto.TEMPLATE)["mode"], "autonomous")

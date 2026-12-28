@@ -43,7 +43,7 @@ class LocalTests(unittest.TestCase):
                 init = subprocess.run([sys.executable, auto, "init"], capture_output=True,
                                       text=True, cwd=folder, check=True)
                 config = Path(init.stdout.strip()).read_text(encoding="utf8")
-                self.assertIn('mode = "manual"', config)
+                self.assertIn('mode = "autonomous"', config)
                 self.assertNotEqual(subprocess.run([sys.executable, auto, "once"], cwd=folder,
                                                    capture_output=True).returncode, 0)
                 self.assertEqual(invoke("status")["phase"], "unstarted")

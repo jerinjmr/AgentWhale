@@ -47,7 +47,7 @@ An issue has one flow label at a time. Remove the old one when adding the next.
 
 ## Limits
 
-- Developers working at once: 1 until the reference feature is merged, then at most 3
+- Developers working at once: 1 until the reference feature is merged, then at most 5 within the configured limit
 - Rejected attempts per issue: 2, then `needs-human`
 - Tech debt and agent proposals: at most 1 in 5 active tasks
 - Weekly spend limit: set by the owner in the local budget ledger. Never change the ledger or launch a nested metered run

@@ -16,11 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 if __package__:
-    from . import coordinate as flow, executor, budget
+    from . import coordinate as flow, executor, budget, team
 else:
     import coordinate as flow
     import executor
     import budget
+    import team
 
 gate = flow.gate
 HERE = Path(__file__).resolve().parent
@@ -39,21 +40,24 @@ def settings(file):
         raise ValueError("Unsafe configuration path")
     cfg = tomllib.loads(file.read_text(encoding="utf8"))
     defaults = tomllib.loads(TEMPLATE.read_text(encoding="utf8"))
+    if "roles" not in cfg and all(type(cfg.get(k)) is int for k in ("max_parallel_workers", "max_parallel_developers")):
+        cfg["max_parallel_workers"] = max(cfg["max_parallel_workers"], cfg["max_parallel_developers"])
+    for key in ("roles", "collaboration", "max_rounds"):
+        cfg.setdefault(key, defaults[key])
     if set(cfg) != set(defaults) or any(type(cfg[k]) is not type(v) for k, v in defaults.items()):
         raise ValueError("Missing, unknown or mistyped automation settings")
     if cfg["mode"] not in ("manual", "monitor", "supervised", "autonomous"):
         raise ValueError("Unknown automation mode")
-    if cfg["mode"] == "manual":
-        return cfg
-    if (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
+    team.configure(cfg)
+    if file != TEMPLATE and cfg["mode"] != "manual" and (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
             or not re.fullmatch(r"[\w-]+", cfg["actor"])):
         raise ValueError("Set repository and actor")
     if not (30 <= cfg["interval_seconds"] <= 86400 and 10 <= cfg["timeout_seconds"] <= 3600
-            and 1 <= cfg["max_rejections"] <= 2 and cfg["max_parallel_workers"] in (1, 2)
+            and 1 <= cfg["max_rejections"] <= 2 and 1 <= cfg["max_parallel_workers"] <= 10
             and cfg["max_runs_per_week"] > 0):
         raise ValueError("Invalid limits")
-    if not 1 <= cfg["max_parallel_developers"] <= 3:
-        raise ValueError("Expected 1-3 developers")
+    if not 1 <= cfg["max_parallel_developers"] <= 5:
+        raise ValueError("Expected 1-5 developers")
     if cfg["max_parallel_developers"] > 1 and not cfg["reference_feature"].strip():
         raise ValueError("Confirm a merged reference feature before increasing parallelism")
     scopes = []
@@ -169,6 +173,7 @@ class Runner:
             state TEXT, result TEXT DEFAULT '', started TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY, topic TEXT, message TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+          CREATE TABLE IF NOT EXISTS allocations (week TEXT, role TEXT, cost INTEGER);
           CREATE TABLE IF NOT EXISTS runs (week TEXT, job INTEGER);
         """)
 
@@ -186,33 +191,68 @@ class Runner:
             else:
                 print("\a", end="", flush=True)
 
-    def enqueue(self, kind, sha, issues, pr=None):
-        role, flag = JOBS[kind]
+    def enqueue(self, kind, sha, issues, pr=None, expected=None, **extra):
+        if "stage" in extra:
+            role = extra.pop("participant")
+            flag = "auto_fix" if extra["stage"] in ("route", "diagnose") else "auto_plan"
+        else:
+            role, flag = JOBS[kind]
+        mode = self.cfg["roles"][role]["mode"]
+        if mode in ("monitor", "manual"):
+            if "stage" in extra:
+                self.notify(kind, f"{role} is {mode}. Owner handoff required")
+            return
         if not self.cfg[flag] or self.cfg["mode"] == "monitor":
             return
         job = dict(kind=kind, role=role, issues=issues, sha=sha, pr=pr,
-                   repo=self.cfg["repository"], branch=self.branch)
-        if kind in ("development", "fix", "review", "test", "triage"):
-            job["scope"] = fingerprint([gate.api(f"issues/{n}")["body"] for n in issues])
+                   repo=self.cfg["repository"], branch=self.branch, **extra)
+        if "stage" in job or kind in ("development", "fix", "review", "test", "triage"):
+            bodies = [gate.api(f"issues/{n}").get("body") or "" for n in issues]
+            if expected is not None and bodies != [expected]:
+                raise ValueError("Task changed during allocation")
+            job["scope"] = fingerprint(bodies)
+        if role == "dev":
+            number = issues[0]
+            job["paths"] = team.scope(self.cfg, number, bodies[0])
         # Changes to policy invalidate existing approval. Never re-run paid work
         # just because the default branch advanced during the same investigation.
         key_data = dict(job)
+        if kind == "fix":
+            key_data.pop("diagnosis", None)
+        if kind == "development":
+            key_data.pop("paths")
         if kind == "triage":
             key_data.pop("scope")
         if kind in ("triage", "development", "architecture", "planning", "discovery"):
             key_data.pop("sha")
         key = fingerprint(key_data)
         previous = self.db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
+        if (previous and previous["state"] == "done" and "stage" in job
+                and previous["policy"] != fingerprint(self.cfg)):
+            self.db.execute("UPDATE jobs SET key=? WHERE id=?", (f"prior-{previous['id']}", previous["id"]))
+            previous = None
         if previous and previous["state"] in ("pending", "ready") and (
                 previous["policy"] != fingerprint(self.cfg) or json.loads(previous["payload"]) != job):
             self.db.execute("UPDATE jobs SET state='stale',key=? WHERE id=?",
                             (f"stale-{previous['id']}", previous["id"]))
         self.live.add(key)
-        state = "pending" if self.cfg["mode"] == "supervised" else "ready"
+        state = "pending" if mode == "supervised" else "ready"
         result = self.db.execute("INSERT OR IGNORE INTO jobs(key,payload,policy,state) VALUES(?,?,?,?)",
                                  (key, json.dumps(job), fingerprint(self.cfg), state))
         if result.rowcount:
             self.notify(f"job {result.lastrowid}", f"{kind} {issues} {state}")
+
+        return self.db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
+
+    def ask(self, s, stage, role, sha, issues, evidence, turn, feedback, pr=None):
+        author = team.STAGES.get(stage, (role,))[0]
+        assignment = ("Draft or revise using prior feedback." if role == author else
+                      "Independently critique the draft. PASS only if supported by evidence.")
+        row = self.enqueue(f"{stage}-{role}", sha, issues, pr, participant=role, stage=stage,
+                           cycle=s.get("cycle"), sprint=s["sprint"], round=turn, evidence=evidence,
+                           assignment=assignment, feedback=feedback)
+        if row and row["state"] == "done":
+            return dict(json.loads(row["result"]), role=role, job=row["id"])
 
     def observe(self, s):
         """Reconcile state before dispatch. A GitHub review is never a merge."""
@@ -259,36 +299,137 @@ class Runner:
                                                 "reports", "attempts", "waiting", "candidate")})
 
     def developers(self, s, head):
-        count = self.cfg["max_parallel_developers"]
-        if count == 1:
-            self.enqueue("development", head, s["tasks"][:1])
+        policy = self.cfg["roles"]["dev"]
+        dynamic = policy["dynamic_allocation"]
+        count = policy["max_instances"]
+        tasks = s["tasks"] if dynamic else s["tasks"][:count]
+        if not dynamic and not self.cfg["auto_implement"]:
             return
-        open_prs = gate.pages("pulls?state=open&per_page=100")
-        for n in s["tasks"][:count]:
-            if str(n) not in self.cfg["task_paths"]:
+        if not dynamic and count == 1:
+            if s["phase"] == "development":
+                self.enqueue("development", head, tasks[:1])
+            return
+        prs = gate.pages("pulls?state=open&per_page=100")
+        occupied, candidates = [], []
+        for n in tasks:
+            matches = [p for p in prs if re.search(rf"(?im)^Fixes #{n}\b", p["body"] or "")]
+            if not dynamic and str(n) not in self.cfg["task_paths"]:
                 raise ValueError("Parallel developers need explicit disjoint task_paths")
-            if any(re.search(rf"(?im)^Fixes #{n}\b", p["body"] or "") for p in open_prs):
+            body = gate.api(f"issues/{n}")["body"] or ""
+            paths = team.scope(self.cfg, n, body)
+            if matches:
+                occupied.extend(paths)
+            if dynamic and team.dependencies(body).intersection(tasks):
                 continue
             try:
                 flow.task(s, n, self.branch, ready=True)
             except SystemExit:
                 continue
-            self.enqueue("development", head, [n])
+            if not matches:
+                candidates.append((n, paths, body))
+            elif n != tasks[0] and len(matches) == 1:
+                pr = matches[0]
+                if (pr["base"]["ref"] == self.branch and pr["user"]["login"] == self.cfg["actor"]
+                        and not pr["draft"]):
+                    sha, number = pr["head"]["sha"], pr["number"]
+                    reports = flow.evidence(number, sha)
+                    for role, kind in (("reviewer", "review"), ("qa", "test")):
+                        if role not in reports:
+                            self.enqueue(kind, sha, [n], number)
+        selected = []
+        for n, paths, body in candidates:
+            if team.overlap(paths, occupied):
+                continue
+            row = self.enqueue("development", head, [n], expected=body)
+            if row:
+                occupied.extend(paths)
+                if row["state"] in ("pending", "ready"):
+                    selected.append(n)
+            if len(selected) >= count:
+                break
+        if dynamic:
+            self.notify("allocation", f"Dev assignments {selected} within {count} slots")
+
+    def collaborate(self, s, head):
+        phase = s["phase"]
+        if not self.cfg["collaboration"] or not self.cfg["auto_plan"]:
+            return True
+        tasks = [n for n in self.cfg["approved_tasks"] if n not in s["done"]]
+        issues = s.get("stories", []).copy()
+        evidence = {}
+        stage = phase
+        if phase in ("requirements", "design"):
+            stage = "discovery" if phase == "requirements" else "architecture"
+            number = s[phase]
+            pr = flow.pull(number, self.branch)
+            files = gate.pages(f"pulls/{number}/files?per_page=100")
+            if len(files) != pr["changed_files"] or any("patch" not in f for f in files):
+                raise ValueError("Incomplete planning diff. Owner review required")
+            evidence = dict(pr=number, sha=pr["head"]["sha"],
+                            diff=[[f["filename"], f["patch"]] for f in files])
+        elif phase == "planning":
+            issues += tasks
+            evidence["approved_tasks"] = tasks
+        elif phase == "complete":
+            issues += s["done"]
+            evidence["verified"] = s.get("verified", [])
+        elif phase not in ("discovery", "architecture"):
+            return True
+        result = team.discuss(self, s, stage, head, issues, evidence)
+        if result and phase == "complete":
+            result = team.discuss(self, s, "retro", head, issues, dict(acceptance=result))
+        return bool(result)
+
+    def route(self, s):
+        if not self.cfg["collaboration"] or not self.cfg["auto_fix"]:
+            return True
+        args = (s["sha"], s["tasks"][:1], s["reports"], 1)
+        decision = self.ask(s, "route", "tech-lead", *args, [], s["pr"])
+        if not decision:
+            return False
+        role = decision["verdict"]
+        if role == "dev":
+            self.diagnosis = decision
+            return True
+        if role != "owner":
+            self.ask(s, "diagnose", role, *args, [decision], s["pr"])
+        self.notify("escalation", f"PR #{s['pr']} routed to {role}. Owner action required")
+        return False
 
     def plan(self, s, head):
         if self.cfg["mode"] == "monitor":
             return
         phase = s["phase"]
-        if phase in ("planning", "complete") and self.cfg["auto_assign"]:
+        if phase in team.STAGES and not self.collaborate(s, head):
+            return s
+        if (phase in ("planning", "complete") and self.cfg["auto_assign"]
+                and self.cfg["roles"]["tech-lead"]["mode"] in ("autonomous", "supervised")):
             tasks = [str(n) for n in self.cfg["approved_tasks"] if n not in s["done"]]
             if tasks:
+                if self.cfg["roles"]["dev"]["dynamic_allocation"]:
+                    bodies = {n: gate.api(f"issues/{n}")["body"] for n in map(int, tasks)}
+                    order = team.ordered(bodies)
+                    # An external prerequisite can still block the first independent task.
+                    for number in order:
+                        if team.dependencies(bodies[number]).intersection(order):
+                            continue
+                        try:
+                            flow.task(s, number, self.branch, ready=True)
+                        except SystemExit:
+                            continue
+                        order.remove(number)
+                        order.insert(0, number)
+                        break
+                    tasks = list(map(str, order))
                 s = self.transition(s, "sprint", *tasks)
                 phase = s["phase"]
-        if phase == "complete" and self.cfg["auto_release"]:
+        if (phase == "complete" and self.cfg["auto_release"]
+                and self.cfg["roles"]["release"]["mode"] in ("autonomous", "supervised")):
             s = self.transition(s, "release")
             phase = s["phase"]
         if phase in ("discovery", "architecture", "planning"):
-            self.enqueue(phase, head, s.get("stories", []))
+            if not self.cfg["collaboration"]:
+                self.enqueue(phase, head, s.get("stories", []))
         elif phase == "release":
             if self.cfg["auto_release"]:
                 s = self.transition(s, "continue")
@@ -297,7 +438,10 @@ class Runner:
             self.developers(s, head)
         elif phase == "fix":
             if s["attempts"] < self.cfg["max_rejections"]:
-                self.enqueue("fix", s["sha"], s["tasks"][:1], s["pr"])
+                if not self.route(s):
+                    return s
+                extra = {"diagnosis": self.diagnosis} if self.cfg["collaboration"] else {}
+                self.enqueue("fix", s["sha"], s["tasks"][:1], s["pr"], **extra)
             else:
                 self.notify("escalation", f"Owner needed on PR #{s['pr']}")
         elif phase == "verification":
@@ -308,6 +452,8 @@ class Runner:
             self.notify("decision", f"Owner merge required on PR #{s['pr']} at {s['sha']}")
         elif phase == "escalated":
             self.notify("escalation", f"Owner needed on PR #{s['pr']}")
+        if phase in ("verification", "merge") and self.cfg["roles"]["dev"]["dynamic_allocation"]:
+            self.developers(s, head)
         return s
 
     def current(self, job, revision):
@@ -316,10 +462,14 @@ class Runner:
                 or (self.folder / "stop").exists() or identity(self.cfg) != self.branch):
             raise ValueError("Configuration, workflow or worker changed")
         if "scope" in job:
-            if fingerprint([gate.api(f"issues/{n}")["body"] for n in job["issues"]]) != job["scope"]:
+            if fingerprint([gate.api(f"issues/{n}").get("body") or "" for n in job["issues"]]) != job["scope"]:
                 raise ValueError("Task changed")
-            if job["kind"] != "triage":
+            if job["kind"] != "triage" and "stage" not in job:
                 flow.task(s, job["issues"][0], self.branch, ready=True)
+        if job.get("stage") in ("discovery", "architecture") and job["evidence"].get("pr"):
+            evidence = job["evidence"]
+            if flow.pull(evidence["pr"], self.branch)["head"]["sha"] != evidence["sha"]:
+                raise ValueError("Planning PR changed")
         if job["kind"] == "triage":
             flow.issue(job["issues"][0], "bug")
         if job["kind"] == "development":
@@ -333,6 +483,8 @@ class Runner:
             pr = flow.pull(job["pr"], self.branch)
             if pr["merged"] or pr["draft"] or pr["head"]["repo"]["full_name"] != job["repo"]:
                 raise ValueError("Ineligible PR")
+            if not re.search(rf"(?im)^Fixes #{job['issues'][0]}\b", pr["body"] or ""):
+                raise ValueError("Task no longer matches PR")
             sha = pr["head"]["sha"]
         else:
             sha = default_head(self.branch)
@@ -342,18 +494,34 @@ class Runner:
     def dispatch(self, revision):
         week = datetime.now(timezone.utc).strftime("%G-W%V")
         active = {}
-        count = self.cfg["max_parallel_developers"]
-        with ThreadPoolExecutor(max_workers=max(count, self.cfg["max_parallel_workers"])) as pool:
-            for row in self.db.execute("SELECT * FROM jobs WHERE state='ready' ORDER BY id").fetchall():
-                job = json.loads(row["payload"])
+        capacity = self.cfg["max_parallel_workers"]
+        counts = dict.fromkeys(executor.ROLES, 0)
+        with ThreadPoolExecutor(max_workers=capacity) as pool:
+            ready = self.db.execute("SELECT * FROM jobs WHERE state='ready' ORDER BY id").fetchall()
+            # Give each role its requested minimum share before filling spare slots.
+            first, spare = [], []
+            shares = dict.fromkeys(executor.ROLES, 0)
+            for row in ready:
                 if row["key"] not in self.live or row["policy"] != fingerprint(self.cfg):
                     continue
-                if active:
-                    kinds = {item[0] for item in active.values()} | {job["kind"]}
-                    limit = (count if kinds == {"development"} else self.cfg["max_parallel_workers"]
-                             if kinds <= {"test", "review"} else 1)
-                    if len(active) >= limit:
-                        break
+                role = json.loads(row["payload"])["role"]
+                shares[role] += 1
+                (first if shares[role] <= self.cfg["roles"][role]["min_instances"] else spare).append(row)
+            for row in first + spare:
+                job = json.loads(row["payload"])
+                role = job["role"]
+                policy = self.cfg["roles"][role]
+                if len(active) >= capacity:
+                    break
+                if counts[role] >= policy["max_instances"]:
+                    continue
+                cost = budget.money(self.cfg["reserve_usd"])
+                cap = policy["weekly_budget_usd"]
+                spent = self.db.execute("SELECT coalesce(sum(cost),0) FROM allocations WHERE week=? AND role=?",
+                                        (week, role)).fetchone()[0]
+                if cap is not None and spent + cost > cap:
+                    self.notify("budget", f"{role} weekly allocation exhausted {week}")
+                    continue
                 if self.db.execute("SELECT count(*) FROM runs WHERE week=?", (week,)).fetchone()[0] >= self.cfg["max_runs_per_week"]:
                     self.notify("budget", f"Run limit reached {week}")
                     break
@@ -365,14 +533,16 @@ class Runner:
                 except (Exception, SystemExit) as error:
                     self.notify("dispatch blocked", safe_error(error))
                     break
+                counts[role] += 1
+                self.db.execute("INSERT INTO allocations VALUES(?,?,?)", (week, role, cost))
                 self.db.execute("INSERT INTO runs VALUES(?,?)", (week, row["id"]))
                 self.db.execute("UPDATE jobs SET state='running',started=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
                 self.notify(f"job {row['id']}", "running")
                 self.dashboard()
                 config = self.cfg.copy()
-                if job["role"] == "dev":
-                    config["allowed_paths"] = self.cfg["task_paths"].get(str(job["issues"][0]),
-                                                                        self.cfg["allowed_paths"])
+                config["publish_pr_work"] &= policy["allow_publish"]
+                if role == "dev":
+                    config["allowed_paths"] = job["paths"]
                 active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publish, check))
             for number, (kind, future) in active.items():
                 try:
@@ -406,8 +576,9 @@ class Runner:
             if not {"blocked", "needs-human"} & {x["name"] for x in item["labels"]}:
                 self.enqueue("triage", head, [item["number"]])
         try:
-            s = self.observe(s)
-            s = self.plan(s, head) or s
+            if s["phase"] not in ("requirements", "design") or self.collaborate(s, head):
+                s = self.observe(s)
+                s = self.plan(s, head) or s
             self.notify("workflow", self.summary(s))
         except (Exception, SystemExit) as error:
             # Waiting for approval or CI must not hide unrelated bug triage.
@@ -437,7 +608,10 @@ padding:1em;background:#123044;border-radius:10px;margin:.4em 0}summary{cursor:p
 <h1>AgentWhale</h1>"""
         esc = html.escape
         page += esc(data["updated"]) + f" · {used} worker runs this week<h2>Workflow</h2><pre>" + esc(json.dumps(data["workflow"], indent=2)) + "</pre>"
-        page += "<h2>Queue</h2>"
+        data["allocated_usd"] = {r[0]: r[1] / 1_000_000 for r in self.db.execute(
+            "SELECT role,sum(cost) FROM allocations WHERE week=? GROUP BY role", (week,))}
+        page += "<h2>Weekly allocations (USD)</h2><pre>" + esc(json.dumps(data["allocated_usd"])) + "</pre>"
+        page += "<h2>Queue and decisions</h2>"
         for r in rows:
             label = f"#{r['id']} · {r['payload']['role']} · {r['payload']['kind']} · {r['state']}"
             page += "<details><summary>" + esc(label) + "</summary>" + esc(json.dumps(r["payload"], indent=2))
@@ -464,7 +638,7 @@ def safe_error(error):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("init", "once", "watch", "background", "stop", "dashboard", "queue"):
+    for action in ("init", "once", "watch", "background", "stop", "dashboard", "queue", "history"):
         commands.add_parser(action)
     for action in ("allow", "retry"):
         commands.add_parser(action).add_argument("id", type=flow.positive)
@@ -505,6 +679,13 @@ def main():
         return
     runner = Runner(folder)
     with closing(runner.db):
+        if args.action == "history":
+            for row in runner.db.execute("SELECT id,created,payload,result FROM jobs WHERE state='done' ORDER BY id"):
+                job = json.loads(row["payload"])
+                if "stage" in job:
+                    print(json.dumps(dict(id=row["id"], created=row["created"], kind=job["kind"],
+                                          sha=job["sha"], round=job["round"], decision=json.loads(row["result"]))))
+            return
         if args.action in ("dashboard", "queue"):
             data = runner.dashboard()
             if args.action == "queue":
@@ -517,7 +698,7 @@ def main():
             row = runner.db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
             states = ("pending",) if args.action == "allow" else ("failed", "interrupted")
             flow.require(row and row["state"] in states, "Ineligible job")
-            new = "ready" if args.action == "allow" or cfg["mode"] == "autonomous" else "pending"
+            new = "ready" if args.action == "allow" or cfg["roles"][json.loads(row["payload"])["role"]]["mode"] == "autonomous" else "pending"
             flow.require(row["policy"] == fingerprint(cfg), "Policy changed. Reconcile first")
             changed = runner.db.execute("UPDATE jobs SET state=? WHERE id=? AND state=?",
                                         (new, args.id, row["state"]))

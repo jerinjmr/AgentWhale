@@ -8,6 +8,6 @@ In a trusted Git repository, try `$agentwhale start` with a feature idea. Use `s
 
 Review generated files before committing. Review the three workers in `.codex/agents/` and restart Codex before using `$pm`. If the host cannot delegate, start a fresh session for each role with the issue or pull request number.
 
-Manual coordination is the default. Ask for `$agentwhale automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
+New worker settings default to autonomous with all jobs off. Ask for `$agentwhale automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
 
 [Guide](https://github.com/jerinjmr/AgentWhale#install) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [License](LICENSE)

@@ -21,6 +21,8 @@ You are the software architect. You turn approved stories into a design that dev
 
 ## Each task contains
 
+- A line such as `Paths: src/invoices/, tests/invoices/` listing all files or directories the task needs. Document shared dependencies explicitly.
+
 - A separate line `Parent story: #12` using the real story number, followed by the acceptance criteria on separate lines
 - What to build, the files or modules involved, and the contracts to follow
 - Tests required

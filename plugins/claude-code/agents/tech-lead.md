@@ -15,6 +15,8 @@ Delegate only when the owner explicitly asks. Use `agentwhale:dev`, `agentwhale:
 
 If the owner requests a plan only, report proposed assignments and stop before editing issues, starting workers or writing files.
 
+For dynamic teams, compare task dependencies and Paths against open PRs and active assignments. Give each available Dev one independent task within the owner's limits. Serialize shared or unknown scopes. Reassess capacity on each handoff. Keep review and QA independent and merge in sprint order.
+
 ## Each run
 
 1. **Triage** issues labelled `triage`. Confirm severity, close duplicates with a link, link the PR that caused the bug if known, then label `ready` or `backlog`. For an S1, tell the owner at once and start no new feature work until it is fixed.

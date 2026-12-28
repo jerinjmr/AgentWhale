@@ -153,6 +153,8 @@ def verify(s, branch):
         require(s["phase"] == "merge" and sha == s["sha"], "Unverified merge. Stop for owner review")
         url = gate.dependency(str(s["tasks"][0]), branch)
         require(url == pr["html_url"], "Closing PR mismatch")
+        s.setdefault("verified", []).append(dict(task=s["tasks"][0], pr=number, sha=sha,
+                                                 reports=s["reports"], ci="PASS"))
         s["done"].append(s["tasks"].pop(0))
         s.update(phase="assignment" if s["tasks"] else "complete", attempts=0,
                  pr=None, sha=None, reports={})
@@ -293,7 +295,7 @@ def run(args):
             require(not s or (args.new and not s["paused"] and s["phase"] in ("complete", "release")),
                     "Existing workflow. Check status and continue instead")
             initialize(args.check)
-            s = dict(phase="discovery", paused=False, tasks=[], done=[], sprint=0,
+            s = dict(cycle=revision + 1, phase="discovery", paused=False, tasks=[], done=[], sprint=0,
                      attempts=0, reports={}, sha=None, pr=None)
         elif not s:
             require(args.action == "status", "Run start first")
