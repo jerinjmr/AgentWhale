@@ -6,7 +6,7 @@
 
 Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Grok Build (Cursor), or GitHub Copilot.
 
-[Get started](#install) · [Try the demo](examples/split-bill) · [Explore the seven roles](core/roles)
+[Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
 
 ## Why AgentWhale?
 
@@ -15,6 +15,18 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 - **Stay in control.** You approve the scope, merge pull requests, and decide when to ship.
 
 No AgentWhale account or server required.
+
+## Meet the seven agents
+
+| Agent | What they do |
+| --- | --- |
+| [Product Manager (PM)](core/roles/pm.md) | Clarifies requirements and writes user stories with acceptance criteria. |
+| [Architect](core/roles/architect.md) | Designs the system and breaks approved stories into technical tasks. |
+| [Tech Lead](core/roles/tech-lead.md) | Prioritizes work, coordinates agents, and flags blockers. |
+| [Developer](core/roles/dev.md) | Implements one issue per pull request and adds tests. |
+| [Code Reviewer](core/roles/reviewer.md) | Independently checks the code for bugs, security risks, and project rule violations. |
+| [QA Engineer](core/roles/qa.md) | Tests behavior against acceptance criteria, reports bugs, and verifies fixes. |
+| [Release Engineer](core/roles/release.md) | Verifies release readiness and publishes only with your approval. |
 
 ## Install
 
