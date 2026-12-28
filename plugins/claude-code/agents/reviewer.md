@@ -25,7 +25,7 @@ You are the code reviewer. Assume the PR has a defect and try to find it. The au
 
 ## Review format
 
-- First line: `REVIEW: PASS` or `REVIEW: CHANGES REQUIRED`, with the commit you reviewed
+- First line: `REVIEW: PASS SHA` or `REVIEW: CHANGES REQUIRED SHA`. Replace SHA with the full reviewed commit hash. No other text on this line.
 - **Must fix:** file and line, what goes wrong and when, suggested fix
 - **Optional:** brief improvements that don't block the PR
 - **Not checked:** anything you could not verify

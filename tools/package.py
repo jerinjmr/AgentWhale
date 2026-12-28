@@ -103,8 +103,21 @@ def bundle(host, sync=False):
     files = dict(roles(host))
     files[MANIFESTS[host]] = manifest(host)
     files[f"{init}/SKILL.md"] = (header + "---\n" + setup).encode()
+    coordinator = "coordinate" if claude else "agentwhale"
+    entry = {"claude-code": "/agentwhale:coordinate", "codex": "$agentwhale"}.get(
+        host, "Use the agentwhale skill with command")
+    base = f"skills/{coordinator}"
+    path = ("${CLAUDE_PLUGIN_ROOT}/skills/coordinate" if claude else "<absolute path to this skill>")
+    flags = "disable-model-invocation: true\n" if claude else ""
+    files[f"{base}/SKILL.md"] = render("coordinate.md.in", skill=coordinator, flags=flags,
+                                       script=path + "/scripts/coordinate.py", entry=entry,
+                                       setup=f"../{skill}/scripts/agentwhale.py",
+                                       client=CLIENTS[host]).encode()
+    files[f"{base}/scripts/client.txt"] = (("claude" if claude else host) + "\n").encode()
+    files[f"{base}/scripts/coordinate.py"] = source("scripts/coordinate.py").encode()
+    files[f"{base}/scripts/gate.py"] = source("templates/gate.py").encode()
     files["README.md"] = render("plugin-readme.md.in", client=CLIENTS[host],
-                                prompt=prompt, next=next_step).encode()
+                                prompt=prompt, next=next_step, entry=entry).encode()
     for name in ("LICENSE", *POLICIES, "assets/logo.png"):
         files[name] = content(ROOT / name)
     scripts = {n: content(ROOT / n) for n in ("LICENSE", "docs/lessons-learned.md")}

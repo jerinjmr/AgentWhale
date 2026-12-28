@@ -77,7 +77,7 @@ def main():
     setup = sub.add_parser("init")
     setup.add_argument("platform", choices=["claude", "codex", "both", "cursor", "copilot"])
     setup.add_argument("--check", action="append", required=True)
-    sub.add_parser("labels")
+    sub.add_parser("labels").add_argument("--preview", action="store_true")
     sub.add_parser("protect").add_argument("--apply", action="store_true")
     args = parser.parse_args()
     root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()).resolve()
@@ -91,7 +91,10 @@ def main():
         known = json.loads(subprocess.check_output(["gh", "label", "list", "--limit", "1000", "--json", "name"]))
         for label in LABELS:
             if label.lower() not in {r["name"].lower() for r in known}:
-                subprocess.run(["gh", "label", "create", label], check=True)
+                if args.preview:
+                    print("Missing label:", label)
+                else:
+                    subprocess.run(["gh", "label", "create", label], check=True)
     else:
         jobs = json.loads((root / ".agentwhale/checks.json").read_text(encoding="utf8"))
         if not isinstance(jobs, list) or not jobs or not all(isinstance(j, str) and j.strip() for j in jobs):

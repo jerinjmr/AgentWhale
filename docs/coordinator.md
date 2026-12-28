@@ -1,0 +1,40 @@
+# Coordinating a project
+
+The coordinator is a skill that routes work to the seven existing roles. It runs while you interact with your client. It keeps one workflow per Git checkout, shared by linked worktrees. No background service, scheduled model calls or automatic publishing.
+
+## Commands
+
+Start in a trusted local Git repository with Git, Python 3.11+ and your [installed plugin](clients.md). Enter these prompts in chat. The examples use Codex. In Claude Code replace `$agentwhale` with `/agentwhale:coordinate`. In the Grok Build editor and GitHub Copilot, say “Use the agentwhale skill with command” followed by the same verb and request.
+
+| Request | What happens |
+| --- | --- |
+| `$agentwhale start Build an invoicing app` | Initializes project files and starts PM discovery. Provide the CI job names when asked. |
+| `$agentwhale status` | Shows saved progress, active task, PR, evidence and next step without dispatching work. |
+| `$agentwhale pause` | Prevents new coordinated handoffs. Already running commands may finish. |
+| `$agentwhale continue` | Resumes from the checkpoint and rechecks the current phase. Use after owner decisions, CI or a merge. |
+| `$agentwhale sprint Delegate tasks 12 and 14 to Dev, Reviewer and QA` | Checks the ordered task list and starts one task at a time. Replace the example numbers with yours. |
+| `$agentwhale release` | Checks the default branch, CI and critical bugs, then asks Release to prepare a candidate and rollback plan. |
+
+## From idea to release
+
+1. **Start locally.** Review the generated files before trusting them. For an empty repo, create a GitHub remote and push a reviewed initial commit before opening a PR. Configure a real Actions job for pull requests and default branch pushes. Naming a job during setup does not create a workflow. Authenticate with `gh auth login` and confirm the repository and account. Approve label creation separately.
+2. **Approve scope.** PM interviews you, drafts requirements in `docs/prd.md` and creates story issues after agreement. Merge the requirements PR and label accepted stories `approved`. Use `continue`. The coordinator verifies the merged PR and labels before handing off to Architect.
+3. **Approve design.** Architect prepares `docs/architecture.md` and linked tasks. Merge the design PR and continue for a sprint proposal. For existing tasks add standalone lines such as `Parent story: #11` and `Depends on: none` or `Depends on: #12, #14`. Keep the parent open through implementation.
+4. **Delegate.** Confirm the sprint and request delegation. Tech Lead coordinates Dev, Reviewer and QA. Each PR needs its own `Fixes #12` line for the active task. Use separate sessions if your client cannot delegate. The [manual commands](workflow.md#role-commands) remain available.
+5. **Verify and merge.** The coordinator checks the newest matching report for each role under the active GitHub CLI identity. Reviewer submits a PR review comment starting with `REVIEW: PASS SHA` or `REVIEW: CHANGES REQUIRED SHA`. QA posts a PR conversation comment starting with `QA: PASS SHA` or `QA: FAIL SHA`. Replace SHA with the full commit hash. New commits need fresh reports. A pending check waits. Two failed attempts require owner intervention. After reviewing the evidence, merge the PR and continue. The issue must be completed by that PR before the next assignment.
+6. **Prepare a release.** A completed sprint allows another sprint or release preparation. Check remaining scope and staging results. You decide whether to publish. Run the [release gate](operations.md#check-delivery) again and verify the exact approved commit before deployment. To replace a completed cycle, explicitly request `start --new`.
+
+## What is enforced
+
+The bundled Python helper validates phase transitions, GitHub records, dependencies and CI. Client instructions guide interviews, planning, agent delegation, GitHub writes and reporting. They require working tools and appropriate permissions. Reports from one GitHub login do not prove independent authorship. Inspect the actual review and QA evidence. Enforce [branch protection](operations.md#protect-the-default-branch) and deployment approvals separately.
+
+## Resume and recovery
+
+- Checkpoints live in `agentwhale-v1.sqlite` under `git rev-parse --git-common-dir`. No brief or chat transcript is saved there. Save decisions in reviewed project files. Another clone has its own checkpoint.
+- Start a fresh client in the same checkout and request status. Set up any missing client workers before continuing. Status is a snapshot. A failed transition leaves the previous checkpoint intact. Fix the reported problem and retry. Refresh status if another session advanced the revision.
+- If the team lost context, provide the existing issue and PR numbers. Reuse existing work. A closed, unmerged implementation PR can be replaced after confirming the new PR fixes the same task. Never invent missing evidence or edit the database to force a pass.
+- To inspect the local checkpoint directly, use `python "/path/to/plugin/skills/agentwhale/scripts/coordinate.py" status` from the project root. For Claude the skill folder is `coordinate`. Use the script in the installed plugin, not a copy from an untrusted branch.
+
+## Upgrading from 0.3.0
+
+Reinstall the plugin and rerun [setup](clients.md#confirm-setup). It preserves existing files. Compare Codex workers with [the generated definitions](../plugins/codex/agents), especially the full-SHA verdict formats in Reviewer and QA. Merge updates with your customizations and restart the client. Setup alone does not start a cycle. Use `start` and tell PM about existing PRs and issues to reuse.

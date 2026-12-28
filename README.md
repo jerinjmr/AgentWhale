@@ -6,7 +6,7 @@
 
 Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Grok Build (Cursor), or GitHub Copilot.
 
-[Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
+[How it works](#how-it-works) · [Meet the team](#meet-the-seven-agents) · [Get started](#install) · [Try the demo](examples/split-bill)
 
 ## Why AgentWhale?
 
@@ -15,6 +15,28 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 - **Stay in control.** You approve the scope, merge pull requests, and decide when to ship.
 
 No AgentWhale account or server required.
+
+## How it works
+
+```mermaid
+flowchart TD
+    PM[Product Manager] -->|You approve the scope| Arch[Architect]
+    Arch -->|You approve the design| Lead[Tech Lead]
+    Lead -->|Assign task| Dev[Developer]
+    Dev --> Review[Code Reviewer]
+    Dev --> QA[QA Engineer]
+    Review --> Check{Review, QA and CI}
+    QA --> Check
+    Check -->|Fix needed| Dev
+    Check -->|All pass| Merge([You merge])
+    Merge -->|Sprint complete| Release[Release Engineer]
+    Release --> Ship([You approve release])
+
+    classDef owner fill:#ccfbf1,stroke:#0f766e,color:#134e4a
+    class Merge,Ship owner
+```
+
+The [coordinator](docs/coordinator.md) saves progress between sessions. Each code change needs fresh review and QA.
 
 ## Meet the seven agents
 
@@ -34,19 +56,19 @@ No AgentWhale account or server required.
 
 ## Start a project
 
-Open your repository and enter the prompt in your client. Replace `test` with your GitHub Actions job name.
+Open a Git repository and give AgentWhale a goal. It sets up your project and starts the PM interview.
 
-| Client | Setup prompt |
+| Client | Example request |
 | --- | --- |
-| [Claude Code](docs/clients.md#claude-code) | `/agentwhale:init Use the test CI job` |
-| [Codex](docs/clients.md#codex) | `$agentwhale-init Use the test CI job` |
-| [Grok Build](docs/clients.md#grok-build-editor) or [Copilot](docs/clients.md#github-copilot) | `Use the agentwhale-init skill with the test CI job.` |
+| [Claude Code](docs/clients.md#claude-code) | `/agentwhale:coordinate start Build an invoicing app` |
+| [Codex](docs/clients.md#codex) | `$agentwhale start Build an invoicing app` |
+| [Grok Build](docs/clients.md#grok-build-editor) or [Copilot](docs/clients.md#github-copilot) | `Use the agentwhale skill with command start. Build an invoicing app.` |
 
 ## Run the team
 
-[Review the setup](docs/workflow.md), then ask the [PM](docs/workflow.md#role-commands) to plan your first feature.
+Use `status`, `pause`, or `continue` with the same entry point. After you approve the plan, use `sprint` to coordinate delivery and `release` to prepare a candidate. [How the coordinator works](docs/coordinator.md)
 
-> Help me plan CSV export for invoices. Ask who needs it and what to include, then draft acceptance criteria before writing code.
+Prefer to run individual roles? [Set up the project](docs/clients.md#confirm-setup) and choose a role below.
 
 [Role commands](docs/workflow.md#role-commands) · [Operations](docs/operations.md) · [Contribute](CONTRIBUTING.md) · [Support](https://github.com/jerinjmr/AgentWhale/issues)
 
