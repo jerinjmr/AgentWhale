@@ -1,4 +1,4 @@
-"""Checkpoint one delivery workflow per Git repository. Never merge or publish."""
+"""Checkpoint one delivery workflow per Git repository. Interactive planning approvals are separate from automatic transitions."""
 import argparse
 import json
 import re
@@ -10,15 +10,17 @@ from pathlib import Path
 
 if __package__:
     from core.templates import gate
+    from . import approval
 else:
     import gate  # packaged beside this script
+    import approval
 
 HERE = Path(__file__).resolve().parent
 NEXT = {
     "discovery": ("pm", "Interview the owner, then record the requirements PR and agreed stories."),
-    "requirements": (None, "Wait for owner merge and approved story labels, then continue."),
+    "requirements": (None, "Preview for owner approval or wait for merge and approved story labels, then continue."),
     "architecture": ("architect", "Design approved stories, create tasks and record the design PR."),
-    "design": (None, "Wait for the owner to merge the design, then continue."),
+    "design": (None, "Preview for owner approval or wait for the design merge, then continue."),
     "planning": ("tech-lead", "Propose an ordered sprint. Wait for owner selection and delegation."),
     "assignment": ("tech-lead", "Check the next task and dependencies with continue."),
     "development": ("dev", "Implement the current issue in isolation and record the PR."),
@@ -263,6 +265,13 @@ def arguments(argv):
     start.add_argument("--new", action="store_true", help="Begin a new cycle after a completed sprint")
     commands.add_parser("status")
     commands.add_parser("pause")
+    commands.add_parser("approvals")
+    for name in ("preview", "approve"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--at", type=positive, required=True)
+        if name == "approve":
+            cmd.add_argument("--token", required=True)
+            cmd.add_argument("--owner-confirmed", action="store_true", required=True)
     for name in ("continue", "sprint", "release", "requirements", "design", "implementation"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--at", type=int, required=True, help="Revision from status")
@@ -288,6 +297,9 @@ def run(args):
     with closing(sqlite3.connect(db.as_uri() + "?mode=" + mode, uri=True)) as conn, conn:
         if args.action == "start":
             conn.execute("CREATE TABLE IF NOT EXISTS workflow (id INTEGER PRIMARY KEY, data TEXT)")
+        interactive = args.action in ("preview", "approve", "approvals")
+        if interactive:
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT data FROM workflow WHERE id=1").fetchone()
         s = json.loads(row[0]) if row else {}
         revision = s.get("revision", 0)
@@ -300,6 +312,9 @@ def run(args):
         elif not s:
             require(args.action == "status", "Run start first")
             return {"phase": "unstarted", "next": "Run start"}
+        elif interactive:
+            require(args.action == "approvals" or args.at == revision, "Stale revision. Refresh status")
+            return approval.command(sys.modules[__name__], db, s, args)
         elif args.action != "status":
             require(args.action == "pause" or args.at == revision, "Stale revision. Refresh status")
             advance(s, args)
