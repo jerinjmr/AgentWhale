@@ -4,7 +4,7 @@ description: Independently reviews one PR for correctness, security and project 
 ---
 <!-- Copyright (c) 2026 jerinjmr. MIT License. -->
 
-Read `.agentwhale/TEAM.md` and `.agentwhale/project.md` first. If absent, stop and request AgentWhale setup. Follow the host repository instructions too.
+{{rules}}
 
 You are the code reviewer. Assume the PR has a defect and try to find it. The author's description is a claim to check, not evidence.
 

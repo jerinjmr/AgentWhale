@@ -8,7 +8,6 @@ SCRIPTS = Path(__file__).resolve().parent
 IN_CHECKOUT = SCRIPTS.parts[-2:] == ("core", "scripts")
 ROOT = SCRIPTS.parent if IN_CHECKOUT else SCRIPTS
 PROJECT = ROOT.parent if IN_CHECKOUT else ROOT
-WORKERS = PROJECT / "plugins/codex/agents" if IN_CHECKOUT else ROOT / "codex/agents"
 LABELS = """story task bug proposal tech-debt spec-review approved designed ready in-progress
 in-review awaiting-merge triage backlog blocked needs-human S1 S2 S3 rc:spec-gap rc:design
 rc:impl rc:test-gap rc:review-miss""".split()
@@ -17,16 +16,18 @@ rc:impl rc:test-gap rc:review-miss""".split()
 def init(root, platform, jobs):
     if not jobs or not all(isinstance(job, str) and job.strip() for job in jobs):
         raise SystemExit("Provide a nonempty GitHub Actions job name")
-    sources = {".agentwhale/" + name: ROOT / "templates" / name for name in ("TEAM.md", "project.md", "gate.py")}
-    for script in ("agentwhale.py", "budget.py"):
-        sources[".agentwhale/" + script] = SCRIPTS / script
-    sources[".agentwhale/LICENSE"] = PROJECT / "LICENSE"
-    sources["docs/lessons-learned.md"] = PROJECT / "docs/lessons-learned.md"
+    sources = {".agentwhale/project.md": ROOT / "templates/project.md",
+               ".agentwhale/LICENSE": PROJECT / "LICENSE",
+               "docs/lessons-learned.md": PROJECT / "docs/lessons-learned.md"}
+    files = {dest: source.read_bytes() for dest, source in sources.items()}
     if platform in ("codex", "both"):
         for worker in ("dev", "qa", "reviewer"):
-            file = WORKERS / (worker + ".toml")
-            sources[".codex/agents/" + file.name] = file
-    files = {dest: source.read_bytes() for dest, source in sources.items()}
+            instruction = (f"Use the installed AgentWhale {worker} skill for this assignment. "
+                           "Read its current SKILL.md and follow its runtime rules. "
+                           "If unavailable, stop and report the missing plugin.")
+            files[f".codex/agents/{worker}.toml"] = (
+                f'name = "{worker}"\ndescription = "AgentWhale {worker} worker"\n'
+                f'developer_instructions = {json.dumps(instruction)}\n').encode()
     files[".agentwhale/checks.json"] = (json.dumps(jobs, indent=2) + "\n").encode()
     # Refuse redirected write targets before creating any files.
     root = root.resolve()
@@ -84,8 +85,6 @@ def main():
     if args.action == "init":
         if not (ROOT / "templates").is_dir():
             parser.error("Use the installed setup skill to initialize or upgrade a project")
-        if args.platform in ("codex", "both") and not WORKERS.is_dir():
-            parser.error("Initialize Codex from the Codex plugin or an AgentWhale checkout")
         init(root, args.platform, args.check)
     elif args.action == "labels":
         known = json.loads(subprocess.check_output(["gh", "label", "list", "--limit", "1000", "--json", "name"]))

@@ -21,7 +21,8 @@ jobs:
           git init smoke
           cd smoke
           python "$GITHUB_WORKSPACE/agentwhale.py" init both --check test
-          python .agentwhale/gate.py --help
+          python "$GITHUB_WORKSPACE/core/templates/gate.py" --help
+          python "$GITHUB_WORKSPACE/core/scripts/rules.py"
       - uses: actions/upload-artifact@v4
         with:
           name: agentwhale-packages

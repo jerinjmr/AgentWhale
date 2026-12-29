@@ -14,5 +14,5 @@ This is a setup utility. Do not start the engineering team.
 python "<absolute path to this skill>/scripts/agentwhale.py" init cursor --check test
 ```
 
-5. Inspect `git status --short` and report created and preserved files. Review `.agentwhale/project.md`, `.agentwhale/TEAM.md`, `.agentwhale/checks.json`, worktree ignores and `docs/lessons-learned.md`. If existing files differ, explain how to compare against bundled originals. Never overwrite them automatically.
+5. Inspect `git status --short` and report created and preserved files. Review `.agentwhale/project.md`, `.agentwhale/checks.json`, worktree ignores and `docs/lessons-learned.md`. Rules and Python tools live in the installed plugin. Existing projects do not need a template refresh. Inspect any custom TEAM.md and overrides through the coordinator rules command. Never overwrite them automatically.
 6. Explain next steps to the owner. Ask for the AgentWhale PM agent to start the interview. Stop after local setup. Leave commits, labels, branch protections, budget changes and releases to the owner.

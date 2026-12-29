@@ -119,7 +119,7 @@ For example, choose `dev = "codex"`, `reviewer = "claude"` and `qa = "copilot"`.
 
 ## Costs and recovery
 
-Run `python .agentwhale/budget.py limit 20` to set an example $20 weekly limit. This changes the existing shared ledger for the OS account. Keep provider billing limits in place. Each launch permanently charges its configured reservation to the local weekly allocation, including failures. Claude receives a per-call budget flag. Other providers may bill more or less than the allocation. A run limit and timeout bound dispatch, not the provider invoice.
+Use [installed helper paths](operations.md) and run `python "/installed/skills/agentwhale/scripts/budget.py" limit 20` to set an example $20 weekly limit. This changes the existing shared ledger for the OS account. Keep provider billing limits in place. Each launch permanently charges its configured reservation to the local weekly allocation, including failures. Claude receives a per-call budget flag. Other providers may bill more or less than the allocation. A run limit and timeout bound dispatch, not the provider invoice.
 
 | Command after `automation` | Behavior |
 | --- | --- |

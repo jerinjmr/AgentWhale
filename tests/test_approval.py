@@ -1,5 +1,6 @@
 """Exercise GitHub planning decisions with the real coordinator and simulated GitHub responses."""
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import test_coordinate as fixture
@@ -125,6 +126,19 @@ class OwnerApproval(unittest.TestCase):
             flow.run(flow.arguments(["approve", "--at", "2", "--owner-confirmed", "--token", preview["token"]]))
         with self.assertRaises(ValueError):
             self.approve(preview["token"])
+        self.assertFalse(self.writes)
+
+    def test_project_policy_changes_invalidate_consent(self):
+        token = self.call("preview")["token"]
+        Path(".agentwhale/overrides.md").write_text("Use two reviewers")
+        with self.assertRaisesRegex(ValueError, "Plan changed"):
+            self.approve(token)
+        for name, content in (("policy.toml", "chat_approvals = false"), ("TEAM.md", "Owner only")):
+            path = Path(".agentwhale") / name
+            path.write_text(content)
+            with self.assertRaisesRegex(ValueError, "manual approval"):
+                self.call("preview")
+            path.unlink()
         self.assertFalse(self.writes)
 
     def test_partial_failure_audited_and_not_replayed(self):

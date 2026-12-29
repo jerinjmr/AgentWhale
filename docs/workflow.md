@@ -8,17 +8,17 @@
 | --- | --- |
 | `.agentwhale/project.md` | Add your project name, goals, and constraints. Leave open decisions as `TBD`. See the [invoice app example](../examples/invoice-app.md). |
 | `.agentwhale/checks.json` | Confirm the required CI job names. |
-| `.agentwhale/TEAM.md` | Review the [team rules](../core/templates/TEAM.md), including which decisions need your approval. |
+| `.agentwhale/overrides.md` | Optional project rules. Review the [installed defaults and upgrade behavior](operations.md#upgrades). |
 | `.codex/agents/` | For Codex, review the Dev, Reviewer, and QA workers before trusting the project. |
 
-Run `git status --short` to see all changes. Inspect the Python helpers and `docs/lessons-learned.md` in your editor. Commit the reviewed setup files. For Codex, start a fresh session so it can load the workers.
+Run `git status --short` to see all changes. Inspect the worker definitions and `docs/lessons-learned.md` in your editor. Commit the reviewed setup files. For Codex, start a fresh session so it can load the workers.
 
 ## Connect the GitHub workflow
 
-From your project directory, confirm that `gh repo view` shows the intended repository. Then create any missing issue labels.
+From your project directory, confirm that `gh repo view` shows the intended repository. Use the installed setup script to create missing issue labels. Replace the path with the actual installed location. Claude Code uses the `init` folder.
 
 ```sh
-python .agentwhale/agentwhale.py labels
+python "/installed/skills/agentwhale-init/scripts/agentwhale.py" labels
 ```
 
 Configure [owner review and required CI checks](operations.md#protect-the-default-branch) before delegating writes.

@@ -34,6 +34,8 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 
 [Install the plugin for your client](docs/clients.md#install-from-github). You'll need Git, Python 3.11+, and the GitHub CLI for online work.
 
+[Upgrade the plugin without changing project files](docs/operations.md#upgrades)
+
 ## Start a project
 
 Open a Git repository and give AgentWhale a goal. It sets up your project and starts the PM interview.

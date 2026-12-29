@@ -49,6 +49,7 @@ def settings(file):
     if cfg["mode"] not in ("manual", "monitor", "supervised", "autonomous"):
         raise ValueError("Unknown automation mode")
     team.configure(cfg)
+    cfg["rules_fingerprint"] = flow.rules.summary()["fingerprint"]
     if file != TEMPLATE and cfg["mode"] != "manual" and (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
             or not re.fullmatch(r"[\w-]+", cfg["actor"])):
         raise ValueError("Set repository and actor")

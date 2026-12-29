@@ -1,6 +1,6 @@
 # Client setup and handoffs
 
-Each plugin runs independently. Only Codex installs additional worker definitions in the target project.
+Each plugin runs independently. Codex adds small worker definitions that reference the installed skills. [Routine upgrades](operations.md#upgrades) leave project files untouched.
 
 ## Install from GitHub
 
