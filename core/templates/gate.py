@@ -79,7 +79,7 @@ def gate(action, number, checks_path=None):
     branch = gh("repo", "view", "--json", "defaultBranchRef")["defaultBranchRef"]["name"]
     if action == "dependency":
         return dependency(number, branch)
-    required = json.loads((checks_path or Path(__file__).with_name("checks.json")).read_text(encoding="utf8"))
+    required = json.loads((checks_path or Path(".agentwhale/checks.json")).read_text(encoding="utf8"))
     if not isinstance(required, list) or not all(isinstance(x, str) and x.strip() for x in required):
         raise SystemExit("Expected a list of required Actions job names")
     if action == "pr":

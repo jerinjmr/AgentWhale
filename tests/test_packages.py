@@ -82,7 +82,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("{{", skill)
         for verb in ("start", "status", "pause", "continue", "sprint", "release"):
             self.assertIn(f"**{verb}**", skill)
-        for name in ("coordinate.py", "gate.py", "client.txt", "automation.py", "automation.toml", "executor.py", "budget.py"):
+        for name in ("coordinate.py", "rules.py", "TEAM.md", "gate.py", "client.txt", "automation.py", "automation.toml", "executor.py", "budget.py"):
             self.assertTrue((folder / "scripts" / name).is_file())
         for role in roles:
             if host == "codex":
@@ -138,7 +138,25 @@ class PackageTests(unittest.TestCase):
         workers = {p.stem for p in (repo / ".codex/agents").glob("*.toml")}
         self.assertEqual(workers, set(package.WORKERS) if host == "codex" else set())
         for script in ("agentwhale.py", "budget.py", "gate.py"):
-            run(local / script, "--help")
+            self.assertFalse((local / script).exists())
+        self.assertFalse((local / "TEAM.md").exists())
+        runtime = plugin / "skills" / ("coordinate" if host == "claude-code" else "agentwhale") / "scripts"
+        resolved = json.loads(run(runtime / "coordinate.py", "rules").stdout)
+        self.assertEqual(resolved["sources"], ["plugin"])
+        self.assertIn("Owner decisions", resolved["text"])
+        self.assertEqual(json.loads(run(runtime / "rules.py").stdout), resolved)
+        run(runtime / "gate.py", "--help")
+        run(runtime / "budget.py", "--help")
+        if host == "codex":
+            for worker in workers:
+                profile = (repo / ".codex/agents" / (worker + ".toml")).read_text()
+                self.assertIn("installed AgentWhale " + worker + " skill", profile)
+                self.assertNotIn("TEAM.md", profile)
+        (local / "overrides.md").write_text("Only work on the billing module.")
+        saved = {f.name: f.read_bytes() for f in local.iterdir()}
+        rules = json.loads(run(runtime / "coordinate.py", "rules").stdout)
+        self.assertIn("billing module", rules["text"])
+        self.assertEqual(saved, {f.name: f.read_bytes() for f in local.iterdir()})
         ignore_file = repo / ".gitignore"
         ignore_file.unlink()
         ignore_file.hardlink_to(project)

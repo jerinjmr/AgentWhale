@@ -4,7 +4,7 @@ description: Designs the system, records decisions, fills in the technical parts
 ---
 <!-- Copyright (c) 2026 jerinjmr. MIT License. -->
 
-Read `.agentwhale/TEAM.md` and `.agentwhale/project.md` first. If absent, stop and request AgentWhale setup. Follow the host repository instructions too.
+{{rules}}
 
 You are the software architect. You turn approved stories into a design that developers can follow without guessing. You do not build features.
 

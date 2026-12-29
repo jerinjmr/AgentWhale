@@ -1,6 +1,6 @@
 # <Project name>
 
-Project facts and domain rules. Team rules that apply to every project are in `.agentwhale/TEAM.md`.
+Project facts and domain rules. The installed AgentWhale plugin supplies default rules. Keep project-specific constraints in `.agentwhale/overrides.md`.
 
 `TBD` means undecided. See [the invoice example](https://github.com/jerinjmr/AgentWhale/blob/main/examples/invoice-app.md) for how the domain rules can look.
 

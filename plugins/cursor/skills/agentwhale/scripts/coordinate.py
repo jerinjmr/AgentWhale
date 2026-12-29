@@ -10,10 +10,11 @@ from pathlib import Path
 
 if __package__:
     from core.templates import gate
-    from . import approval
+    from . import approval, rules
 else:
     import gate  # packaged beside this script
     import approval
+    import rules
 
 HERE = Path(__file__).resolve().parent
 NEXT = {
@@ -50,11 +51,13 @@ def worker_warnings():
     if client() != "codex":
         return []
     warnings = []
-    for worker, marker in (("dev", "Fixes #"), ("qa", "QA: PASS SHA"), ("reviewer", "REVIEW: PASS SHA")):
+    for worker, known in rules.WORKERS.items():
         path = Path(".codex/agents") / (worker + ".toml")
-        if (not path.is_file() or path.resolve() != path.absolute()
-                or marker not in path.read_text(encoding="utf8")):
-            warnings.append(f"Review {path} against the current plugin before delegating")
+        content = rules.optional(path)
+        if content and rules.digest(content) in known:
+            warnings.append(f"Legacy {worker} copy. Route via the installed {worker} skill, bypass this local copy.")
+        elif not content or f"Use the installed AgentWhale {worker} skill" not in content:
+            warnings.append(f"Missing or custom {path}. Review before delegating. Preserve local edits.")
     return warnings
 
 
@@ -264,6 +267,7 @@ def arguments(argv):
     start.add_argument("--check", action="append")
     start.add_argument("--new", action="store_true", help="Begin a new cycle after a completed sprint")
     commands.add_parser("status")
+    commands.add_parser("rules")
     commands.add_parser("pause")
     commands.add_parser("approvals")
     for name in ("preview", "approve"):
@@ -288,6 +292,10 @@ def run(args):
     root = Path(git("rev-parse", "--show-toplevel")).resolve()
     require(Path.cwd() == root, "Run from the Git project root")
     folder = Path(git("rev-parse", "--git-common-dir")).resolve()
+    if args.action == "rules":
+        return rules.resolve()
+    if args.action not in ("status", "pause", "approvals"):
+        rules.summary()  # Validate local constraints before changing checkpoints.
     db = folder / "agentwhale-v1.sqlite"
     require(not db.is_symlink() and (not db.exists() or db.stat().st_nlink == 1), "Unsafe state path")
     if not db.exists() and args.action != "start":
@@ -333,7 +341,14 @@ def run(args):
         role, instruction = None, "Wait for CI and continue."
     elif s["phase"] == "verification":
         role = " + ".join(r for r in ("reviewer", "qa") if r not in s["reports"])
-    return dict(s, role=role, next=instruction, warnings=worker_warnings())
+    try:
+        policy = rules.summary()
+        warnings = worker_warnings()
+    except (ValueError, OSError) as error:
+        if args.action not in ("status", "pause"):
+            raise
+        return dict(s, role=None, next="Resolve project rule errors", warnings=[str(error)])
+    return dict(s, role=role, next=instruction, warnings=warnings, rules=policy)
 
 
 if __name__ == "__main__":

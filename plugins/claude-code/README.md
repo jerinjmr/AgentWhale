@@ -11,3 +11,5 @@ Review generated files before committing. Start the interview with `claude --age
 New worker settings default to autonomous with all jobs off. Ask for `/agentwhale:coordinate automation` to configure optional monitoring, supervised jobs or autonomous delivery. [Automation guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/automation.md)
 
 [Guide](https://github.com/jerinjmr/AgentWhale#install) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [License](LICENSE)
+
+[Upgrade without changing project files](https://github.com/jerinjmr/AgentWhale/blob/main/docs/operations.md#upgrades)

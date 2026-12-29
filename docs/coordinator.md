@@ -9,6 +9,7 @@ Start in a trusted local Git repository with Git, Python 3.11+ and your [install
 | Request | What happens |
 | --- | --- |
 | `$agentwhale start Build an invoicing app` | Initializes project files and starts PM discovery. Provide the CI job names when asked. |
+| `$agentwhale rules` | Shows current team defaults, local constraints and chat approval availability. |
 | `$agentwhale status` | Shows saved progress, active task, PR, evidence and next step without dispatching work. |
 | `$agentwhale pause` | Prevents new coordinated handoffs. Already running commands may finish. |
 | `$agentwhale continue` | Resumes from the checkpoint and rechecks the current phase. Use after owner decisions, CI or a merge. |
@@ -23,7 +24,7 @@ The coordinator rechecks the active revision, identity, base and head commits, P
 
 Requirements approval changes each listed open story from `spec-review` to `approved`, preserving unrelated labels. Design approval changes no labels. A preview expires in 15 minutes. A new preview replaces it. A submitted decision is single-use. Changed scope needs fresh review.
 
-**Trust boundary.** Use a trusted interactive session signed in as the personal repository owner or an organization repository administrator. The host interprets your reply and attests to it. The CLI cannot authenticate chat authors or prove consent independently. Anyone with access to this local account and its GitHub credentials can invoke the CLI. Keep privileged credentials away from unattended workers. Existing project restrictions still apply. When upgrading, review the [team rule changes](../core/templates/TEAM.md) with the owner before enabling this path.
+**Trust boundary.** Use a trusted interactive session signed in as the personal repository owner or an organization repository administrator. The host interprets your reply and attests to it. The CLI cannot authenticate chat authors or prove consent independently. Anyone with access to this local account and its GitHub credentials can invoke the CLI. Keep privileged credentials away from unattended workers. Existing project restrictions still apply. Review the [effective rules](operations.md#upgrades) before using this path.
 
 **Recovery.** GitHub merging and label changes are separate operations. Run `$agentwhale approvals` for recent local events, then inspect the actual PR and stories. If the merge succeeded but a label write failed, reconcile remaining labels manually after checking each story. Run `continue` to verify the result. Do not repeat a merge after a timeout. The ordinary worker has no approval command.
 
@@ -47,6 +48,4 @@ The bundled Python helper validates phase transitions, GitHub records, dependenc
 - If the team lost context, provide the existing issue and PR numbers. Reuse existing work. A closed, unmerged implementation PR can be replaced after confirming the new PR fixes the same task. Never invent missing evidence or edit the database to force a pass.
 - To inspect the local checkpoint directly, use `python "/path/to/plugin/skills/agentwhale/scripts/coordinate.py" status` from the project root. For Claude the skill folder is `coordinate`. Use the script in the installed plugin, not a copy from an untrusted branch.
 
-## Upgrading from 0.3.0
-
-Reinstall the plugin and rerun [setup](clients.md#confirm-setup). It preserves existing files. Compare Codex workers with [the generated definitions](../plugins/codex/agents), especially the full-SHA verdict formats in Reviewer and QA. Merge updates with your customizations and restart the client. Setup alone does not start a cycle. Use `start` and tell PM about existing PRs and issues to reuse.
+[Upgrade without changing project files](operations.md#upgrades)

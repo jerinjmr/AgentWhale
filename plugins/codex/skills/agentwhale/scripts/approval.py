@@ -43,6 +43,8 @@ def story(gate, number):
 
 def snapshot(flow, s):
     gate = flow.gate
+    policy = flow.rules.summary()
+    check(policy["chat_approvals"], "Project policy requires manual approval on GitHub")
     phase = s["phase"]
     check(phase in ("requirements", "design") and not s["paused"], "Active planning PR required")
     repo, branch = flow.repository()
@@ -71,7 +73,7 @@ def snapshot(flow, s):
           and pr["state"] == "open" and not pr["draft"] and pr["mergeable_state"] == "clean"
           and pr["head"]["sha"] == sha and pr["head"]["repo"]["full_name"] == repo
           and pr["changed_files"] == len(files), "PR must be clean, current and from this repository")
-    return dict(repo=repo, branch=branch, actor=actor, revision=s["revision"], phase=phase,
+    return dict(repo=repo, branch=branch, actor=actor, rules=policy["fingerprint"], revision=s["revision"], phase=phase,
                 pr=number, sha=sha, base=pr["base"]["sha"], files=paths, stories=stories,
                 checks=json.loads(checks.read_text(encoding="utf8")), title=pr["title"],
                 description=digest(pr["body"]))
