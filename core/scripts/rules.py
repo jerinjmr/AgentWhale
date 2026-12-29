@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULTS = HERE.parent / "templates/TEAM.md" if __package__ else HERE / "TEAM.md"
+DEFAULTS = HERE.parent / "templates/TEAM.md" if HERE.parts[-2:] == ("core", "scripts") else HERE / "TEAM.md"
 # Exact stock templates only, after universal newline conversion. Unknown files are local policy.
 LEGACY = {
     "d0f31b795c6b94d1176d4b3250b54842a875e60e3f8794a4d46ac0ef763435c7": "0.3-0.5",
