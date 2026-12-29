@@ -15,18 +15,18 @@ Requires a local Git checkout and Python 3.11+. For online work, authenticate th
 
 ## Claude
 
-Use the [Claude submission form](https://claude.ai/directory/manage/new) and [plugin guide](https://claude.com/resources/articles/build-plugins-for-claude). Provide the public [repository](https://github.com/jerinjmr/AgentWhale) and identify the plugin directory `plugins/claude-code/` within the marketplace. The standalone archive is `agentwhale-claude-code-0.6.2.zip`. Its root contains `.claude-plugin/plugin.json`. Check the icon and run `/agentwhale:init Use the test CI job` in a disposable repository.
+Use the [Claude submission form](https://claude.ai/directory/manage/new) and [plugin guide](https://claude.com/resources/articles/build-plugins-for-claude). Provide the public [repository](https://github.com/jerinjmr/AgentWhale) and identify the plugin directory `plugins/claude-code/` within the marketplace. The standalone archive is `agentwhale-claude-code-0.6.3.zip`. Its root contains `.claude-plugin/plugin.json`. Check the icon and run `/agentwhale:init Use the test CI job` in a disposable repository.
 
 ## OpenAI Codex
 
-Follow the [submission guide](https://developers.openai.com/plugins/deploy/submission) in the [developer dashboard](https://platform.openai.com/plugins). Check the verified individual or business name that users will see before proceeding. Upload only `agentwhale-codex-0.6.2.zip`. Its root contains `.codex-plugin/plugin.json`. Check the logo and composer icon. Try `$agentwhale-init Use the test CI job` in a disposable repository.
+Follow the [submission guide](https://developers.openai.com/plugins/deploy/submission) in the [developer dashboard](https://platform.openai.com/plugins). Check the verified individual or business name that users will see before proceeding. Upload only `agentwhale-codex-0.6.3.zip`. Its root contains `.codex-plugin/plugin.json`. Check the logo and composer icon. Try `$agentwhale-init Use the test CI job` in a disposable repository.
 
 The plugin uses skills and local tools with no MCP server. It declares [local execution](https://developers.openai.com/plugins/deploy/desktop-only) because it needs a checkout, Git and Python. Check availability and eligibility in the dashboard. Resolve automated findings and retest any changed build. Only the publisher should accept agreements, request review and approve publication.
 
 ## Grok Build (Cursor)
 
-Validate the [marketplace manifest](../.cursor-plugin/marketplace.json) and [plugin](../plugins/cursor) with the [official template validator](https://github.com/cursor/plugin-template/blob/main/scripts/validate-template.mjs). Test the editor with the extracted `agentwhale-cursor-0.6.2.zip` and verify agent discovery before following the [publishing guide](https://docs.grok.com/build/agents-window/plugins).
+Validate the [marketplace manifest](../.cursor-plugin/marketplace.json) and [plugin](../plugins/cursor) with the [official template validator](https://github.com/cursor/plugin-template/blob/main/scripts/validate-template.mjs). Test the editor with the extracted `agentwhale-cursor-0.6.3.zip` and verify agent discovery before following the [publishing guide](https://docs.grok.com/build/agents-window/plugins).
 
 ## GitHub Copilot
 
-Test the [marketplace](../.github/plugin/marketplace.json) and standalone `agentwhale-copilot-0.6.2.zip` with the [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference). Confirm the root plugin.json, seven .agent.md profiles and the setup and coordinator skills. Verify VS Code separately using the plugin directory. A repository marketplace is distinct from a curated listing.
+Test the [marketplace](../.github/plugin/marketplace.json) and standalone `agentwhale-copilot-0.6.3.zip` with the [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference). Confirm the root plugin.json, seven .agent.md profiles and the setup and coordinator skills. Verify VS Code separately using the plugin directory. A repository marketplace is distinct from a curated listing.

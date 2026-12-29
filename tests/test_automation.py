@@ -41,7 +41,9 @@ class Polling(unittest.TestCase):
         fixture.WorkflowTests.setUp(self)
         self.bug, self.pr = False, False
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.runner = auto.Runner(Path(".git"))
+        folder = Path(".git/agentwhale")
+        folder.mkdir()
+        self.runner = auto.Runner(folder)
         self.addCleanup(self.runner.db.close)
         self.execute = self.enterContext(patch.object(executor, "execute", return_value="<script>test"))
         self.reserve = self.enterContext(patch.object(auto, "reserve"))
@@ -79,10 +81,17 @@ class Polling(unittest.TestCase):
         self.assertEqual(self.tick()["tasks"], [5])
         self.execute.assert_not_called()
 
+    def test_default_rejection_limit_and_validation(self):
+        self.assertEqual(auto.settings(self.runner.file)["max_rejections"], 10)
+        for limit in (0, 11, True):
+            self.configure(max_rejections=limit)
+            with self.assertRaises(ValueError):
+                auto.settings(self.runner.file)
+
     def test_dev_to_independent_workers_to_fix(self):
         self.plan()
         self.configure(auto_assign=True, approved_tasks=[4], max_parallel_workers=2,
-                       auto_fix=True, auto_implement=True, allowed_paths=["src/"])
+                       max_rejections=2, auto_fix=True, auto_implement=True, allowed_paths=["src/"])
         self.assertEqual(self.tick()["phase"], "development")
         self.assertEqual(self.execute.call_args.args[0]["role"], "dev")
         self.pr = True
@@ -109,7 +118,7 @@ class Polling(unittest.TestCase):
         self.execute.assert_called_once()
         self.assertEqual(self.execute.call_args.args[0]["kind"], "triage")
         self.runner.dashboard()
-        self.assertNotIn("<script>", Path(".git/dashboard.html").read_text(encoding="utf8"))
+        self.assertNotIn("<script>", (self.runner.folder / "dashboard.html").read_text(encoding="utf8"))
         self.runner.db.execute("UPDATE jobs SET state='running'")
         self.tick()
         self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "interrupted")
@@ -331,7 +340,7 @@ weekly_budget_usd = 1''')
         self.assertTrue(auto.status()["paused"])
 
     def test_exclusive_lock_and_dry_run(self):
-        with auto.exclusive(Path(".git")), self.assertRaises(sqlite3.OperationalError):
+        with auto.exclusive(self.runner.folder), self.assertRaises(sqlite3.OperationalError):
             self.tick()
         self.plan()
         self.call("sprint 4")

@@ -44,6 +44,7 @@ class LocalTests(unittest.TestCase):
                                       text=True, cwd=folder, check=True)
                 config = Path(init.stdout.strip()).read_text(encoding="utf8")
                 self.assertIn('mode = "autonomous"', config)
+                self.assertIn("max_rejections = 10", config)
                 self.assertNotEqual(subprocess.run([sys.executable, auto, "once"], cwd=folder,
                                                    capture_output=True).returncode, 0)
                 self.assertEqual(invoke("status")["phase"], "unstarted")
@@ -196,10 +197,14 @@ class WorkflowTests(unittest.TestCase):
         self.reports("FAIL")
         self.assertEqual(self.call("continue")["phase"], "fix")
         self.assertEqual(self.call("continue")["attempts"], 1)
-        self.sha = "e" * 40
-        self.reports()
         self.ci = "failure"
-        self.assertEqual(self.call("continue")["phase"], "escalated")
+        for attempt in range(2, 11):
+            self.sha = f"{attempt:040x}"
+            self.reports()
+            result = self.call("continue")
+            self.assertEqual(result["phase"], "fix" if attempt < 10 else "escalated")
+            self.assertEqual(result["attempts"], attempt)
+            self.assertEqual(self.call("continue")["attempts"], attempt)
         self.blocked("release")
 
     def test_multi_task_dependencies_and_changed_repository(self):

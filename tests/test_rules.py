@@ -17,7 +17,8 @@ class RuntimeRules(unittest.TestCase):
         self.team = self.local / "TEAM.md"
 
     def test_upgrade_keeps_stock_copy_and_uses_new_defaults(self):
-        v61 = rules.DEFAULTS.read_text(encoding="utf8")
+        v61 = rules.DEFAULTS.read_text(encoding="utf8").replace(
+            "10 by default (local `max_rejections` can lower this)", "2")
         a, b = v61.index("## Owner decisions"), v61.index("## Only the owner")
         v60 = (v61[:a] + v61[b:]).replace(
             "Keep owner credentials separate from workers. Use the owner session for planning approvals.",
