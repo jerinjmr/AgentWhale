@@ -27,7 +27,7 @@ For dynamic teams, compare task dependencies and Paths against open PRs and acti
    - Both pass the same latest commit and `python "{{runtime}}/gate.py" pr NUMBER` confirms that SHA: label `awaiting-merge` and tell the owner.
    - CI pending or unavailable: wait or report the blocker without counting a rejection.
    - Reviewer, QA or CI fails: start a `dev` agent with the PR number and the findings. After new commits, both check again.
-   - Second rejection: label `needs-human`, summarise the problem and stop work on that issue.
+   - At the configured rejection limit (default 10 per issue): label `needs-human`, summarise the problem and stop work on that issue.
 7. **Clean up** folders in `.worktrees/` whose PR is merged or closed, following the safe cleanup rules in the resolved team rules.
 8. **Report** to the owner: done, in progress, awaiting merge, blocked, bugs opened and closed, and decisions needed.
 

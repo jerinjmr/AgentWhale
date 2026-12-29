@@ -53,8 +53,9 @@ def settings(file):
     if file != TEMPLATE and cfg["mode"] != "manual" and (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
             or not re.fullmatch(r"[\w-]+", cfg["actor"])):
         raise ValueError("Set repository and actor")
+    flow.rejection_limit(cfg["max_rejections"])
     if not (30 <= cfg["interval_seconds"] <= 86400 and 10 <= cfg["timeout_seconds"] <= 3600
-            and 1 <= cfg["max_rejections"] <= 2 and 1 <= cfg["max_parallel_workers"] <= 10
+            and 1 <= cfg["max_parallel_workers"] <= 10
             and cfg["max_runs_per_week"] > 0):
         raise ValueError("Invalid limits")
     if not 1 <= cfg["max_parallel_developers"] <= 5:

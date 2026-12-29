@@ -5,6 +5,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tomllib
 from contextlib import closing
 from pathlib import Path
 
@@ -17,6 +18,7 @@ else:
     import rules
 
 HERE = Path(__file__).resolve().parent
+MAX_REJECTIONS = 10
 NEXT = {
     "discovery": ("pm", "Interview the owner, then record the requirements PR and agreed stories."),
     "requirements": (None, "Preview for owner approval or wait for merge and approved story labels, then continue."),
@@ -27,7 +29,7 @@ NEXT = {
     "development": ("dev", "Implement the current issue in isolation and record the PR."),
     "verification": ("reviewer + qa", "Request missing independent reports on this exact head, then continue."),
     "fix": ("dev", "Address findings on the same PR, then continue on a new head."),
-    "escalated": (None, "Two rejections. Mark needs-human and wait for an owner fix and new head."),
+    "escalated": (None, "Rejection limit reached. Mark needs-human and wait for an owner fix and new head."),
     "merge": (None, "Wait for owner merge. Continue to check the closed task and merged head."),
     "complete": ("tech-lead", "Report sprint results. Choose another sprint or prepare a release."),
     "release": ("release", "Prepare release notes, verification and rollback. Stop for owner approval."),
@@ -143,9 +145,19 @@ def evidence(number, sha):
     return results
 
 
+def rejection_limit(value):
+    if type(value) is not int or not 1 <= value <= MAX_REJECTIONS:
+        raise ValueError(f"Expected max_rejections between 1 and {MAX_REJECTIONS}")
+    return value
+
+
 def reject(s):
+    # Interactive sessions and the polling worker share the owner's local limit.
+    folder = Path(git("rev-parse", "--git-common-dir")).resolve() / "agentwhale"
+    settings = tomllib.loads(rules.optional(folder / "automation.toml") or "")
+    limit = rejection_limit(settings.get("max_rejections", MAX_REJECTIONS))
     s["attempts"] += 1
-    s["phase"] = "escalated" if s["attempts"] >= 2 else "fix"
+    s["phase"] = "escalated" if s["attempts"] >= limit else "fix"
 
 
 def verify(s, branch):
