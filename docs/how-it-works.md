@@ -26,10 +26,12 @@ flowchart TD
     Human --> Merge
     Merge -->|More tasks| Lead
     Merge -->|Sprint complete| Check[QA evidence and PM acceptance]
-    Check --> Decide([Owner reviews sprint report])
+    Check --> Retro[Review sprint evidence and propose practices]
+    Retro --> Decide([Owner reviews report and lessons])
     Decide -->|Rework| Lead
-    Decide -->|Close or accept risks| Retro[Team retrospective]
-    Retro --> Release[Release Engineer]
+    Decide -->|Close or accept risks| Lessons[Save project lessons locally]
+    Lessons -.->|Apply in future work| Cases
+    Lessons --> Release[Release Engineer]
     Release --> Ship([You approve release])
 
     classDef owner fill:#ccfbf1,stroke:#0f766e,color:#134e4a

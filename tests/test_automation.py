@@ -344,7 +344,7 @@ weekly_budget_usd = 1''')
             self.assertEqual(self.tick()["phase"], "fix")
         self.assertEqual([c.args[0]["role"] for c in self.execute.call_args_list], ["tech-lead", "pm"])
 
-    def test_acceptance_then_retro(self):
+    def test_default_collaboration_keeps_three_role_retro(self):
         self.plan()
         self.call("sprint 4")
         self.reports()
@@ -352,12 +352,33 @@ weekly_budget_usd = 1''')
         self.assertEqual(self.tick()["phase"], "merge")
         self.configure(collaboration=True, auto_plan=True)
         self.merged.add(6)
+        self.execute.return_value = json.dumps(dict(verdict="PASS", summary="reviewed", lessons=["scope"]))
+        for _ in range(7):
+            state = self.tick()
+        review = state["sprint_report"]["retrospective"]
+        self.assertEqual(len(review["jobs"]), 3)
+        self.assertIn("scope", [item["code"] for item in review["lessons"]])
+        self.assertEqual(self.execute.call_count, 6)
+
+    def test_acceptance_then_retro(self):
+        self.plan()
+        Path(".agentwhale/quality.toml").write_text('retrospective="team"')
+        self.call("sprint 4")
+        self.reports()
+        self.pr = True
+        self.assertEqual(self.tick()["phase"], "merge")
+        self.configure(collaboration=True, auto_plan=True)
+        self.merged.add(6)
         self.execute.return_value = json.dumps(dict(verdict="PASS", summary="delivered"))
-        for _ in range(5):
+        for _ in range(10):
             self.assertEqual(self.tick()["phase"], "complete")
         jobs = [c.args[0] for c in self.execute.call_args_list]
         self.assertCountEqual([j["kind"] for j in jobs], ["complete-qa", "complete-pm",
-                            "complete-tech-lead", "retro-tech-lead", "retro-pm", "retro-architect"])
+                            "complete-tech-lead", "retro-tech-lead", "retro-pm", "retro-architect",
+                            "retro-dev", "retro-qa", "retro-release", "retro-reviewer"])
+        review = auto.status()["sprint_report"]["retrospective"]
+        self.assertEqual(review["status"], "ready")
+        self.assertEqual(len(review["jobs"]), 7)
         self.assertEqual(jobs[0]["evidence"]["verified"][0]["sha"], self.sha)
 
     def test_run_cap_and_deduplication(self):

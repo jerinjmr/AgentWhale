@@ -9,9 +9,10 @@ from urllib.parse import quote
 from pathlib import Path
 
 if __package__:
-    from . import rules
+    from . import rules, retro
 else:
     import rules
+    import retro
 
 SUITES = ("unit", "integration", "functional", "regression", "uat", "security")
 METRICS = ("overall", "changed", "critical")
@@ -29,7 +30,8 @@ def regression_jobs():
 
 def policy():
     cfg = tomllib.loads(rules.optional(Path(".agentwhale/quality.toml").absolute()) or "")
-    if set(cfg) - {"checks", "coverage", "regression_jobs"}:
+    retro.mode()
+    if set(cfg) - {"checks", "coverage", "regression_jobs", "retrospective"}:
         raise ValueError("Unknown quality section")
     checks, coverage = cfg.get("checks", {}), cfg.get("coverage", {})
     if not isinstance(checks, dict) or not isinstance(coverage, dict):
@@ -196,12 +198,14 @@ def report(s):
         totals[suite] = {key: sum(row[key] for row in records)
                          if records and all(row.get(key) is not None for row in records) else None
                          for key in ("passed", "failed", "skipped")}
-    return dict(blocked=s.get("blocked_tasks", []), deferred=s.get("deferred_tasks", []),
+    result = dict(blocked=s.get("blocked_tasks", []), deferred=s.get("deferred_tasks", []),
                 test_executions=totals, defects=[v for item in delivered for v in item.get("quality", {}).get("defects", [])],
                 risks=[v for item in delivered for v in item.get("quality", {}).get("risks", [])],
                 sprint=s["sprint"], planned=s.get("planned", [v["task"] for v in delivered]),
                 completed=[v["task"] for v in delivered], remaining=s["tasks"], evidence=delivered,
                 readiness="Owner review required. Missing evidence is unknown, never a pass.")
+    result["retrospective"] = retro.review(result)
+    return result
 
 
 def main():
