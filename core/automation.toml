@@ -9,8 +9,9 @@ max_rejections = 10 # 1-10 rejected revisions per issue, including the first
 max_parallel_developers = 1 # up to 5 with a merged reference feature
 reference_feature = "" # owner-confirmed merged reference path
 max_parallel_workers = 2 # total concurrent jobs, 1-10
-max_runs_per_week = 10
-reserve_usd = "2.00" # also configure the shared weekly ledger
+budget_mode = "provider" # provider | ledger (opt-in shared weekly USD limit)
+max_runs_per_week = 0 # 0 means no local weekly job cap
+reserve_usd = "2.00" # only for ledger mode or an explicit per-role budget
 collaboration = false # bounded handoffs for enabled planning and fix jobs
 max_rounds = 2
 # Automatic merges always include both Architect and Tech Lead reviews.

@@ -46,6 +46,10 @@ def settings(file):
     for key in ("roles", "collaboration", "max_rounds", "auto_merge", "auto_merge_high_risk", "developer_actor",
                 "identity_mode", "auto_signoff"):
         cfg.setdefault(key, defaults[key])
+    # Older configurations relied on the shared ledger. Never silently lift a limit.
+    cfg.setdefault("budget_mode", "ledger")
+    if cfg["budget_mode"] not in ("provider", "ledger"):
+        raise ValueError("Expected provider or ledger budget_mode")
     if set(cfg) != set(defaults) or any(type(cfg[k]) is not type(v) for k, v in defaults.items()):
         raise ValueError("Missing, unknown or mistyped automation settings")
     if cfg["mode"] not in ("manual", "monitor", "supervised", "autonomous"):
@@ -73,7 +77,7 @@ def settings(file):
     flow.rejection_limit(cfg["max_rejections"])
     if not (30 <= cfg["interval_seconds"] <= 86400 and 10 <= cfg["timeout_seconds"] <= 3600
             and 1 <= cfg["max_parallel_workers"] <= 10
-            and cfg["max_runs_per_week"] > 0):
+            and cfg["max_runs_per_week"] >= 0):
         raise ValueError("Invalid limits")
     if not 1 <= cfg["max_parallel_developers"] <= 5:
         raise ValueError("Expected 1-5 developers")
@@ -90,7 +94,8 @@ def settings(file):
             if any(path.lower().startswith(x) or x.startswith(path.lower()) for x in scopes):
                 raise ValueError("Parallel task scopes must not overlap")
             scopes.append(path.lower())
-    budget.money(cfg["reserve_usd"])
+    if cfg["budget_mode"] == "ledger" or any(r["weekly_budget_usd"] is not None for r in cfg["roles"].values()):
+        budget.money(cfg["reserve_usd"])
     if (set(cfg["providers"]) != set(executor.ROLES) or set(cfg["models"]) - set(executor.ROLES)
             or any(p not in executor.PROVIDERS for p in cfg["providers"].values())
             or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*", m) for m in cfg["models"].values())):
@@ -212,6 +217,7 @@ class Runner:
             state TEXT, result TEXT DEFAULT '', started TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY, topic TEXT, message TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+          CREATE TABLE IF NOT EXISTS cooldowns (provider TEXT PRIMARY KEY, until_time INTEGER, delay INTEGER);
           CREATE TABLE IF NOT EXISTS allocations (week TEXT, role TEXT, cost INTEGER);
           CREATE TABLE IF NOT EXISTS merge_attempts (
             repo TEXT, pr INTEGER, sha TEXT, decisions TEXT, PRIMARY KEY(repo,pr,sha));
@@ -614,26 +620,34 @@ class Runner:
                     break
                 if counts[role] >= policy["max_instances"]:
                     continue
-                cost = budget.money(self.cfg["reserve_usd"])
+                provider = self.cfg["providers"][role]
+                if self.db.execute("SELECT 1 FROM cooldowns WHERE provider=? AND until_time>?",
+                                   (provider, time.time())).fetchone():
+                    continue
                 cap = policy["weekly_budget_usd"]
+                ledger = self.cfg["budget_mode"] == "ledger"
+                cost = budget.money(self.cfg["reserve_usd"]) if ledger or cap is not None else 0
                 spent = self.db.execute("SELECT coalesce(sum(cost),0) FROM allocations WHERE week=? AND role=?",
                                         (week, role)).fetchone()[0]
                 if cap is not None and spent + cost > cap:
                     self.notify("budget", f"{role} weekly allocation exhausted {week}")
                     continue
-                if self.db.execute("SELECT count(*) FROM runs WHERE week=?", (week,)).fetchone()[0] >= self.cfg["max_runs_per_week"]:
+                limit = self.cfg["max_runs_per_week"]
+                if limit and self.db.execute("SELECT count(*) FROM runs WHERE week=?", (week,)).fetchone()[0] >= limit:
                     self.notify("budget", f"Run limit reached {week}")
                     break
                 def check(j=job):
                     self.current(j, revision)
                 try:
                     check()
-                    reserve(self.cfg, job["role"])
+                    if ledger:
+                        reserve(self.cfg, role)
                 except (Exception, SystemExit) as error:
                     self.notify("dispatch blocked", safe_error(error))
                     break
                 counts[role] += 1
-                self.db.execute("INSERT INTO allocations VALUES(?,?,?)", (week, role, cost))
+                if cost:
+                    self.db.execute("INSERT INTO allocations VALUES(?,?,?)", (week, role, cost))
                 self.db.execute("INSERT INTO runs VALUES(?,?)", (week, row["id"]))
                 self.db.execute("UPDATE jobs SET state='running',started=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
                 self.notify(f"job {row['id']}", "running")
@@ -647,11 +661,27 @@ class Runner:
                         and (self.cfg["auto_merge"] or self.cfg["auto_signoff"])):
                     from functools import partial
                     publisher = partial(publish, developer=self.developer())
-                active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publisher, check))
-            for number, (kind, future) in active.items():
+                if not cost:
+                    config["reserve_usd"] = None
+                active[row["id"]] = (job["kind"], provider, policy["mode"],
+                                     pool.submit(executor.execute, job, config, publisher, check))
+            for number, (kind, provider, mode, future) in active.items():
                 try:
                     result = future.result()
                     outcome = "done"
+                    self.db.execute("DELETE FROM cooldowns WHERE provider=? AND until_time<=?",
+                                    (provider, time.time()))
+                except executor.ProviderLimited:
+                    # The adapter raises this only before applying edits or publishing.
+                    now = int(time.time())
+                    last = self.db.execute("SELECT * FROM cooldowns WHERE provider=?", (provider,)).fetchone()
+                    if not last or last["until_time"] <= now:
+                        delay = min(21600, last["delay"] * 2) if last else 900
+                        self.db.execute("INSERT OR REPLACE INTO cooldowns VALUES (?,?,?)",
+                                        (provider, now + delay, delay))
+                    outcome = "ready" if mode == "autonomous" else "pending"
+                    result = f"{provider} usage limit. See provider cooldowns on the dashboard."
+                    self.notify("provider limit", result)
                 except (Exception, SystemExit) as error:
                     result, outcome = safe_error(error), "failed"
                 self.db.execute("UPDATE jobs SET state=?,result=? WHERE id=?", (outcome, result, number))
@@ -714,7 +744,12 @@ padding:1em;background:#123044;border-radius:10px;margin:.4em 0}summary{cursor:p
         page += esc(data["updated"]) + f" · {used} worker runs this week<h2>Workflow</h2><pre>" + esc(json.dumps(data["workflow"], indent=2)) + "</pre>"
         data["allocated_usd"] = {r[0]: r[1] / 1_000_000 for r in self.db.execute(
             "SELECT role,sum(cost) FROM allocations WHERE week=? GROUP BY role", (week,))}
-        page += "<h2>Weekly allocations (USD)</h2><pre>" + esc(json.dumps(data["allocated_usd"])) + "</pre>"
+        data["cooldowns"] = {r["provider"]: datetime.fromtimestamp(r["until_time"], timezone.utc).isoformat()
+                             for r in self.db.execute("SELECT * FROM cooldowns WHERE until_time>?", (time.time(),))}
+        if data["cooldowns"]:
+            page += "<h2>Provider retry times (UTC)</h2><pre>" + esc(json.dumps(data["cooldowns"])) + "</pre>"
+        if data["allocated_usd"]:
+            page += "<h2>Weekly allocations (USD)</h2><pre>" + esc(json.dumps(data["allocated_usd"])) + "</pre>"
         page += "<h2>Queue and decisions</h2>"
         for r in rows:
             label = f"#{r['id']} · {r['payload']['role']} · {r['payload']['kind']} · {r['state']}"
@@ -747,6 +782,7 @@ def main():
     for action in ("allow", "retry"):
         commands.add_parser(action).add_argument("id", type=flow.positive)
     commands.add_parser("policy")
+    commands.add_parser("status")
     args = parser.parse_args()
     flow.require(Path.cwd() == Path(flow.git("rev-parse", "--show-toplevel")).resolve(),
                  "Run at the Git repository root")
@@ -767,10 +803,24 @@ def main():
             out.write(text)
         print(config)
         return
+    if args.action == "status":
+        try:
+            with exclusive(folder):
+                running = False
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            running = True
+        dashboard = folder / "dashboard.html"
+        print(json.dumps(dict(running=running, stopping=running and stop.exists(),
+              last_update=datetime.fromtimestamp(dashboard.stat().st_mtime, timezone.utc).isoformat()
+              if dashboard.exists() else None, dashboard=str(dashboard))))
+        return
     if args.action == "policy":
         cfg = settings(config)
         print(json.dumps(dict(mode=cfg["mode"], identity_mode=cfg["identity_mode"],
               actor=cfg["actor"], developer=delivery.developer(cfg),
+              budget_mode=cfg["budget_mode"], max_runs_per_week=cfg["max_runs_per_week"] or None,
               signoff=delivery.SIGNERS if cfg["auto_merge"] or cfg["auto_signoff"] else [],
               owner=["requirements", "architecture", "task selection",
               "sprint closure", "production"], merge={level: delivery.roles(cfg, level) or "owner"

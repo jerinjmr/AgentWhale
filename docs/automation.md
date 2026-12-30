@@ -33,7 +33,7 @@ Do not run init twice. The [settings template](../core/automation.toml) document
 
 ## Enable jobs gradually
 
-Use `supervised` first. Set a weekly budget, then change only the keys you need in the generated file. Keep the other settings. Example values below apply to a Python project.
+For approval before each job, choose `supervised`. For automatic dispatch of enabled jobs, choose `autonomous`. Edit only the keys you need in the generated file. Keep the other settings. Example values below apply to a Python project.
 
 ```toml
 mode = "supervised"
@@ -42,15 +42,15 @@ auto_plan = true
 auto_review = true
 auto_test = true
 test_command = ["python", "-m", "unittest", "discover", "-s", "tests"]
-max_runs_per_week = 10
-reserve_usd = "2.00"
+budget_mode = "provider"
+max_runs_per_week = 0
 publish_pr_work = false
 ```
 
 - **Plan.** PM drafts questions, Architect proposes a design and Tech Lead suggests a sprint. Their reports stay local. Complete interviews, create the planning PRs and record agreed story and design IDs through the coordinator. Existing approvals and merges allow the worker to advance.
 - **Assign.** Use `sprint` interactively or enable `auto_assign` with a specific ordered `approved_tasks` list. Each task must link an approved story and list its dependencies. The worker respects S1 blocks and the [task format](coordinator.md#from-idea-to-release).
 - **Build.** Enable `auto_implement` and `auto_fix` with narrowly scoped `allowed_paths` such as `["src/invoices/", "tests/invoices/"]`. Dev returns exact text edits. The runner applies them to a separate checkout and runs your test command. Without publication, inspect the local patch and publish manually. A failed local test stops the job for inspection.
-- **Review.** When the selected developer login opens a PR containing a standalone `Fixes #12` line for the active task, Reviewer and QA can run in separate workspaces. Use `max_parallel_workers = 2` to run them concurrently. Reports must refer to the same head. Pending CI waits. Set `max_rejections` from 1 to 10. The default is 10 per issue, including the first rejection. The first nine can trigger fixes and the tenth requires owner intervention. Existing local settings are preserved on upgrade. This limit applies to both interactive and automated reviews. Weekly run and spending limits still apply. After a verified merge and GitHub closes the task, the next task can start.
+- **Review.** When the selected developer login opens a PR containing a standalone `Fixes #12` line for the active task, Reviewer and QA can run in separate workspaces. Use `max_parallel_workers = 2` to run them concurrently. Reports must refer to the same head. Pending CI waits. Set `max_rejections` from 1 to 10. The default is 10 per issue, including the first rejection. The first nine can trigger fixes and the tenth requires owner intervention. Existing local settings are preserved on upgrade. This limit applies to both interactive and automated reviews. Any optional local limits still apply. After a verified merge and GitHub closes the task, the next task can start.
 - **Publish PR work.** Only enable `publish_pr_work` if you authorize pushing task branches, opening PRs and posting verdicts. It also needs a Git author identity, GitHub write permissions and working CI. Fixes target the worker's own `issue-N-agentwhale` branch. Local-only reports are not GitHub verdicts. A completed preview is never published retroactively.
 - **Triage and release.** `auto_triage` investigates open issues labeled `bug` once per issue, including existing ones. Findings stay local. `auto_release` prepares notes and rollback guidance after the release gate passes.
 
@@ -87,7 +87,7 @@ mode = "manual"
 ```
 
 - Use any of the seven keys in `[providers]`. Each role inherits the project mode and can override its `provider`, `model`, mode, weekly allocation and publishing permission. Project manual and monitor modes stop all dispatch. In active projects, manual and monitor roles never launch jobs. Supervised roles require `allow ID` for each model call. Owner-approved checkpoint transitions are separate from model jobs.
-- The global run limit, budget, job switches, path restrictions and publishing switch always apply. The role allocation counts reservations in this checkout per UTC ISO week, including failed launches. It supplements the shared ledger. These limits track reservations, not provider invoices.
+- Job switches, path restrictions, publication permissions and any configured limits still apply. The role allocation counts reservations in this checkout per UTC ISO week, including failed launches. It supplements the shared ledger. These limits track reservations, not provider invoices.
 - The worker gives ready roles their minimum share first, then fills remaining slots up to the global limit. No idle agents are started. The ceilings are five Dev, two Reviewer, three QA, and one each for the other roles. Start with one Dev. A larger Dev limit requires an owner-confirmed merged reference.
 
 ## Collaboration and allocation
@@ -119,7 +119,13 @@ For example, choose `dev = "codex"`, `reviewer = "claude"` and `qa = "copilot"`.
 
 ## Costs and recovery
 
-Use [installed helper paths](operations.md) and run `python "/installed/skills/agentwhale/scripts/budget.py" limit 20` to set an example $20 weekly limit. This changes the existing shared ledger for the OS account. Keep provider billing limits in place. Each launch permanently charges its configured reservation to the local weekly allocation, including failures. Claude receives a per-call budget flag. Other providers may bill more or less than the allocation. A run limit and timeout bound dispatch, not the provider invoice.
+New setups use `budget_mode = "provider"` and `max_runs_per_week = 0`. Enabled jobs use the provider's limits without a mandatory dollar ledger or weekly job cap. Your CLI credentials and provider settings determine billing. Check the active login before enabling background work. API credentials or extra usage can still incur charges.
+
+For a recognized usage-limit rejection before edits or publication, the worker pauses that provider for 15 minutes. Repeated limits double the wait up to six hours. Other providers remain available. The dashboard shows the next attempt time, not the provider's actual reset. Autonomous jobs retry on a later poll only if still relevant. Supervised jobs require approval again. Other failures and ambiguous writes require inspection.
+
+**Optional controls.** A positive `max_runs_per_week` caps launches in this repository. Set `budget_mode = "ledger"` and use [budget.py](operations.md) to set a shared weekly dollar allocation. Older settings without `budget_mode` keep ledger enforcement and their existing run cap. Opt in to provider mode explicitly on upgrade. Per-role dollar caps remain optional in both modes. Only budgeted launches use `reserve_usd` and the Claude per-call budget flag. Reservations are estimates and include failed attempts.
+
+Run `automation background` from the trusted checkout, then check `automation status` and `automation queue`. The local process needs a running computer, network access and valid logins. Restart it after reboot. Polling waits for eligible work, including a matching PR leaving draft. A running process does not mean a model is continuously active.
 
 | Command after `automation` | Behavior |
 | --- | --- |
@@ -127,6 +133,7 @@ Use [installed helper paths](operations.md) and run `python "/installed/skills/a
 | `queue` / `dashboard` | Inspect job IDs or refresh the local report. The worker records notifications in the dashboard and console or `worker.log`. Optional `notify_bell` signals changes. |
 | `allow 7` | Authorize pending job 7. Changes to scope, commit or policy invalidate pending decisions. |
 | `stop` | Stop future polls. In-flight processes may finish. The coordinator's `pause` also blocks new dispatches until you request `continue`. |
+| `status` | Check the local poll lock, stop request and dashboard timestamp. |
 | `policy` | Inspect GitHub identity, required signers, risk policy, quality gates and retrospective mode. |
 | `retry 7` | After inspecting remote effects, requeue a failed or interrupted job under the same policy. Supervised retries need fresh approval. |
 
