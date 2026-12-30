@@ -13,14 +13,18 @@ MODES = ("manual", "monitor", "supervised", "autonomous")
 STAGES = {
     "discovery": ("pm", "architect"),
     "architecture": ("architect", "pm", "tech-lead"),
-    "planning": ("tech-lead", "pm"),
+    "planning": ("tech-lead", "pm", "qa"),
     "complete": ("qa", "tech-lead", "pm"),
     "retro": ("tech-lead", "pm", "architect"),
 }
 GOALS = {
+    "signoff": ("Check the whole implementation diff, task, quality evidence and risk. "
+                "Architect: verify design and security boundaries. Tech Lead: verify scope, "
+                "dependencies, readiness and all decisions. Escalate understated risk. "
+                "Do not perform merges or publish GitHub approvals."),
     "discovery": "Draft requirements and acceptance criteria. Challenge feasibility and flag unknowns.",
     "architecture": "Design the solution. PM checks scope. Tech Lead checks dependencies and implementation risks.",
-    "planning": "Order the proposed tasks by dependency and risk. PM checks business priorities.",
+    "planning": "Order the proposed tasks by dependency and risk. PM checks business priorities. QA proposes stable case IDs, steps, expected results and regression scope before development.",
     "complete": "QA summarizes delivered evidence. Lead checks integration. PM checks business acceptance.",
     "retro": "Identify delivery problems and concrete process improvements from the completed sprint.",
     "route": "Classify the failure. Route implementation to dev, scope to pm, design to architect, "

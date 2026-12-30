@@ -11,11 +11,12 @@ from pathlib import Path
 
 if __package__:
     from core.templates import gate
-    from . import approval, rules
+    from . import approval, rules, quality
 else:
     import gate  # packaged beside this script
     import approval
     import rules
+    import quality
 
 HERE = Path(__file__).resolve().parent
 MAX_REJECTIONS = 10
@@ -30,7 +31,7 @@ NEXT = {
     "verification": ("reviewer + qa", "Request missing independent reports on this exact head, then continue."),
     "fix": ("dev", "Address findings on the same PR, then continue on a new head."),
     "escalated": (None, "Rejection limit reached. Mark needs-human and wait for an owner fix and new head."),
-    "merge": (None, "Wait for owner merge. Continue to check the closed task and merged head."),
+    "merge": (None, "Wait for owner or authorized runner merge. Continue to check the closed task and merged head."),
     "complete": ("tech-lead", "Report sprint results. Choose another sprint or prepare a release."),
     "release": ("release", "Prepare release notes, verification and rollback. Stop for owner approval."),
 }
@@ -168,17 +169,27 @@ def verify(s, branch):
             "Implementation PR needs Fixes #N for the active task")
     if pr["merged"]:
         require(s["phase"] == "merge" and sha == s["sha"], "Unverified merge. Stop for owner review")
+        require(not s.get("quality", {}).get("blocked"), "Quality checks blocked")
+        jobs = quality.regression_jobs()
+        if jobs:
+            require(pr.get("merge_commit_sha"), "Missing merge commit")
+            gate.verify_ci(pr["merge_commit_sha"], jobs)
         url = gate.dependency(str(s["tasks"][0]), branch)
         require(url == pr["html_url"], "Closing PR mismatch")
         s.setdefault("verified", []).append(dict(task=s["tasks"][0], pr=number, sha=sha,
-                                                 reports=s["reports"], ci="PASS"))
+                                                 reports=s["reports"], ci="PASS", quality=s.pop("quality", {}),
+                                                 url=url, attempts=s["attempts"],
+                                                 merge_commit=pr.get("merge_commit_sha"), regression_jobs=jobs))
         s["done"].append(s["tasks"].pop(0))
         s.update(phase="assignment" if s["tasks"] else "complete", attempts=0,
                  pr=None, sha=None, reports={})
+        if not s["tasks"]:
+            s["sprint_report"] = quality.report(s)
         return
     require(not pr["draft"], "Wait for a non-draft PR")
     task(s, s["tasks"][0], branch, ready=True)
     if s["sha"] != sha:
+        s.pop("quality", None)
         s.update(sha=sha, reports={}, phase="verification")
     elif s["phase"] in ("fix", "escalated"):
         return
@@ -189,6 +200,9 @@ def verify(s, branch):
     elif len(s["reports"]) == 2:
         try:
             verified = gate.gate("pr", str(number), Path(".agentwhale/checks.json"))
+            jobs = quality.regression_jobs()
+            if jobs:
+                gate.verify_ci(sha, jobs)
         except gate.FailedCI:
             require(pull(number, branch)["head"]["sha"] == sha, "PR changed. Continue again")
             reject(s)
@@ -196,7 +210,39 @@ def verify(s, branch):
             s["waiting"] = str(exc)
         else:
             require(verified == sha, "Changed head. Continue for new reviews")
-            s["phase"] = "merge"
+            folder = Path(git("rev-parse", "--git-common-dir")).resolve()
+            s["quality"] = quality.evaluate(quality.evidence(folder, sha), sha)
+            s["quality"]["regression_jobs"] = jobs
+            if s["quality"]["blocked"]:
+                s["waiting"] = "Missing or failed required checks: " + ", ".join(s["quality"]["blocked"])
+            else:
+                s["phase"] = "merge"
+
+
+def pending_closure(s):
+    return s["phase"] == "complete" and "sprint_report" in s and not s.get("closed")
+
+
+def decide(s, args):
+    require(pending_closure(s), "No sprint awaiting closure")
+    report = s["sprint_report"]
+    require(args.owner_confirmed and args.report == approval.digest(report), "Review the current sprint report")
+    owner = approval.identity(gate, s["repo"], s["branch"])
+    require(args.outcome == "close" or args.note.strip(), "Describe the risks or requested work")
+    require(bool(args.tasks) == (args.outcome == "rework"), "Rework requires follow-up task IDs")
+    decision = dict(owner=owner, outcome=args.outcome, report=args.report, note=args.note,
+                    sprint=s["sprint"], tasks=args.tasks)
+    if args.outcome == "rework":
+        require(len(set(args.tasks)) == len(args.tasks) and not set(args.tasks).intersection(s["done"]),
+                "Select distinct outstanding tasks")
+        for number in args.tasks:
+            task(s, number, s["branch"])
+        s["planned"].extend(args.tasks)
+        s.update(phase="assignment", tasks=args.tasks)
+        s.pop("sprint_report")
+    else:
+        s["closed"] = True
+    s.setdefault("decisions", []).append(decision)
 
 
 def advance(s, args):
@@ -214,6 +260,11 @@ def advance(s, args):
     require(s.get("repo", repo) == repo and s.get("branch", branch) == branch,
             "Repository or default branch changed. Check the remote")
     s.update(repo=repo, branch=branch)
+    if action == "decide":
+        decide(s, args)
+        return
+    if action in ("sprint", "release"):
+        require(not pending_closure(s), "Owner sprint closure required")
     if action == "requirements":
         require(phase in ("discovery", "requirements"), "Not in discovery")
         plan_pr(args.pr, branch, "docs/prd.md")
@@ -230,7 +281,10 @@ def advance(s, args):
         require(len(set(args.tasks)) == len(args.tasks), "Duplicate task")
         for n in args.tasks:
             task(s, n, branch, ready=False)
-        s.update(phase="development", tasks=args.tasks, sprint=s["sprint"] + 1)
+        require(not set(args.tasks).intersection(s["done"]), "Already completed task")
+        s.pop("sprint_report", None)
+        s.update(phase="development", tasks=args.tasks, sprint=s["sprint"] + 1,
+                 planned=list(args.tasks), sprint_offset=len(s.get("verified", [])), closed=False)
     elif action == "implementation":
         if phase in ("verification", "fix", "merge"):
             previous = gate.api(f"pulls/{s['pr']}")
@@ -281,6 +335,13 @@ def arguments(argv):
     commands.add_parser("status")
     commands.add_parser("rules")
     commands.add_parser("pause")
+    cmd = commands.add_parser("decide")
+    cmd.add_argument("--at", type=positive, required=True)
+    cmd.add_argument("--report", required=True)
+    cmd.add_argument("--owner-confirmed", action="store_true", required=True)
+    cmd.add_argument("--note", default="")
+    cmd.add_argument("outcome", choices=("close", "accept-risks", "rework"))
+    cmd.add_argument("tasks", nargs="*", type=positive)
     commands.add_parser("approvals")
     for name in ("preview", "approve"):
         cmd = commands.add_parser(name)
@@ -326,6 +387,10 @@ def run(args):
         if args.action == "start":
             require(not s or (args.new and not s["paused"] and s["phase"] in ("complete", "release")),
                     "Existing workflow. Check status and continue instead")
+            require(not s or not pending_closure(s), "Owner sprint closure required")
+            if row:
+                conn.execute("CREATE TABLE IF NOT EXISTS cycles (revision INTEGER PRIMARY KEY, data TEXT)")
+                conn.execute("INSERT INTO cycles VALUES (?,?)", (revision, row[0]))
             initialize(args.check)
             s = dict(cycle=revision + 1, phase="discovery", paused=False, tasks=[], done=[], sprint=0,
                      attempts=0, reports={}, sha=None, pr=None)
@@ -349,8 +414,11 @@ def run(args):
     role, instruction = NEXT[s["phase"]]
     if s["paused"]:
         role, instruction = None, "Paused. Resume only at the owner's request."
+    elif pending_closure(s):
+        role, instruction = None, "Present sprint_report to the owner for a decision."
+        s["report_id"] = approval.digest(s["sprint_report"])
     elif s.get("waiting"):
-        role, instruction = None, "Wait for CI and continue."
+        role, instruction = None, str(s["waiting"])
     elif s["phase"] == "verification":
         role = " + ".join(r for r in ("reviewer", "qa") if r not in s["reports"])
     try:

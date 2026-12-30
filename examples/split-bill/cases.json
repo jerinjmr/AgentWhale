@@ -1,0 +1,22 @@
+{
+  "scope": "Allocate whole cents fairly. Backfill the existing remainder test and plan a new confirmation screen.",
+  "criteria": ["S1-AC1", "S2-AC1"],
+  "cases": [
+    {
+      "id": "SPLIT-001", "story": "S1", "criterion": "S1-AC1",
+      "preconditions": "Three people in join order",
+      "steps": ["Split 1000 cents equally"],
+      "expected": "Shares in cents are 334, 333 and 333.",
+      "priority": "P0", "regression": true,
+      "automation": "examples/split-bill/test_split_bill.py",
+      "paths": ["examples/split-bill/"]
+    },
+    {
+      "id": "SPLIT-002", "story": "S2", "criterion": "S2-AC1",
+      "preconditions": "A proposed confirmation screen with two people",
+      "steps": ["Enter 101 cents", "Open the preview before confirming"],
+      "expected": "The preview shows both shares and a total of 101 cents.",
+      "priority": "P1", "regression": false
+    }
+  ]
+}

@@ -8,7 +8,8 @@ flowchart TD
     Arch -->|You approve scope and design| Lead[Tech Lead]
     PM -.->|Sprint priorities| Lead
     Bug[New bug] -.-> Lead
-    Lead -->|Ready tasks with separate paths| Dev[Developers 1 to 5]
+    Lead --> Cases[QA designs cases with PM and Architect]
+    Cases -->|Approved tasks| Dev[Developers 1 to 5]
     Dev -->|Each PR| Review[Code Reviewer]
     Dev -->|Same commit| QA[QA Engineer]
     Review --> Gate{Review, QA and CI}
@@ -17,16 +18,23 @@ flowchart TD
     Gate -->|Failure| Route{Tech Lead routes findings}
     Route -->|Code fix| Dev
     Route -->|Scope, design, tests or retry limit| Help([Specialist and owner review])
-    Gate -->|All pass| Merge([You merge in sprint order])
+    Gate -->|All pass| Risk{Eligible for automatic merge?}
+    Risk -->|No| Human([Owner merges])
+    Risk -->|Yes| Sign[Tech Lead and Architect when required]
+    Sign -->|Approved| Auto[Runner merges pinned commit]
+    Auto --> Merge[Verify closure and regression checks]
+    Human --> Merge
     Merge -->|More tasks| Lead
     Merge -->|Sprint complete| Check[QA evidence and PM acceptance]
-    Check --> Retro[Team retrospective]
+    Check --> Decide([Owner reviews sprint report])
+    Decide -->|Rework| Lead
+    Decide -->|Close or accept risks| Retro[Team retrospective]
     Retro --> Release[Release Engineer]
     Release --> Ship([You approve release])
 
     classDef owner fill:#ccfbf1,stroke:#0f766e,color:#134e4a
     classDef event fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    class Merge,Ship,Help owner
+    class Human,Decide,Ship,Help owner
     class Bug,CI event
 ```
 

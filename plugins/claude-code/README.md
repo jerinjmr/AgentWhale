@@ -2,7 +2,7 @@
 
 # AgentWhale for Claude Code
 
-An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You decide what to merge and when to release. [Review and approve plans in chat](https://github.com/jerinjmr/AgentWhale/blob/main/docs/coordinator.md#approve-a-plan-in-chat).
+An open-source team of AI agents for software engineering. Plan features, write code, review changes, test, and ship with seven specialized agents. You set the [merge policy and quality gates](https://github.com/jerinjmr/AgentWhale/blob/main/docs/quality.md), close each sprint and approve releases. [Review and approve plans in chat](https://github.com/jerinjmr/AgentWhale/blob/main/docs/coordinator.md#approve-a-plan-in-chat).
 
 In a trusted Git repository, try `/agentwhale:coordinate start` with a feature idea. Use `status`, `pause`, `continue`, `sprint` or `release` with the same entry point. For setup alone, run `/agentwhale:init Use the test CI job`. Replace test with the exact Actions job name. Setup requires Python 3.11+ and Git. Use an authenticated GitHub CLI for online tasks.
 

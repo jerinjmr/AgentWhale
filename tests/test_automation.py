@@ -28,9 +28,15 @@ class Polling(unittest.TestCase):
             result["head"]["repo"] = {"full_name": self.repo}
             result["user"] = {"login": "worker"}
             result["number"] = 6
+            if getattr(self, "builder", False):
+                result.update(user={"login": "builder"}, changed_files=1, title="Implement",
+                              mergeable=True, mergeable_state="clean")
+                result["base"]["sha"] = self.branch_sha
         return result
 
     def pages(self, path, key=None):
+        if path.startswith("pulls/6/files?") and getattr(self, "builder", False):
+            return [dict(filename="src/a.py", status="added", changes=1, patch="+x")]
         if path.startswith("issues?"):
             return [self.api("issues/8")] if self.bug else []
         if path.startswith("pulls?"):
@@ -80,6 +86,40 @@ class Polling(unittest.TestCase):
         self.assertEqual(self.tick()["phase"], "assignment")
         self.assertEqual(self.tick()["tasks"], [5])
         self.execute.assert_not_called()
+
+    def test_opt_in_delivery_until_owner_checkpoint(self):
+        self.plan()
+        self.call("sprint 4")
+        self.pr = True
+        self.builder = True
+        self.configure(auto_merge=True, developer_actor="builder", allowed_paths=["src/"],
+                       approved_tasks=[4], publish_pr_work=True)
+        original = auto.gate.gh
+
+        def github(*args):
+            if args == ("api", "repos/team/demo"):
+                return dict(permissions=dict(admin=False, push=True), allow_squash_merge=True,
+                            owner={"login": "team"})
+            if "PUT" in args:
+                self.assertIn("sha=" + self.sha, args)
+                self.assertNotIn(6, self.merged)
+                self.merged.add(6)
+                return dict(merged=True)
+            return original(*args)
+
+        self.enterContext(patch.object(auto.gate, "gh", side_effect=github))
+        self.execute.side_effect = lambda job, *_: ("PASS\nevidence" if job["kind"] in ("review", "test")
+                                                   else json.dumps(dict(verdict="PASS", summary="verified")))
+        self.tick()
+        self.tick()
+        self.reports()
+        for _ in range(5):
+            state = self.tick()
+        self.assertIn(6, self.merged, self.runner.dashboard()["notifications"][-3:])
+        self.assertCountEqual([c.args[0]["role"] for c in self.execute.call_args_list],
+                              ["reviewer", "qa", "architect", "tech-lead"])
+        self.assertTrue(auto.flow.pending_closure(state))
+        self.blocked("release")
 
     def test_default_rejection_limit_and_validation(self):
         self.assertEqual(auto.settings(self.runner.file)["max_rejections"], 10)
@@ -241,7 +281,9 @@ weekly_budget_usd = 1''')
         self.assertEqual(self.tick()["phase"], "planning")
         self.assertEqual(self.tick()["phase"], "planning")
         self.assertEqual(self.tick()["phase"], "development")
-        self.assertEqual([c.args[0]["role"] for c in self.execute.call_args_list], ["tech-lead", "pm"])
+        roles = [c.args[0]["role"] for c in self.execute.call_args_list]
+        self.assertEqual(roles[0], "tech-lead")
+        self.assertCountEqual(roles[1:], ["pm", "qa"])
 
     def test_dynamic_dependency_and_scope(self):
         self.plan()
