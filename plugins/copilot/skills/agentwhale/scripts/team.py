@@ -3,9 +3,10 @@ import json
 import re
 
 if __package__:
-    from . import budget
+    from . import budget, retro
 else:
     import budget
+    import retro
 
 LIMITS = {"dev": 5, "reviewer": 2, "qa": 3}
 MODES = ("manual", "monitor", "supervised", "autonomous")
@@ -15,7 +16,7 @@ STAGES = {
     "architecture": ("architect", "pm", "tech-lead"),
     "planning": ("tech-lead", "pm", "qa"),
     "complete": ("qa", "tech-lead", "pm"),
-    "retro": ("tech-lead", "pm", "architect"),
+    "retro": retro.ROLES,
 }
 GOALS = {
     "signoff": ("Check the whole implementation diff, task, quality evidence and risk. "
@@ -26,7 +27,9 @@ GOALS = {
     "architecture": "Design the solution. PM checks scope. Tech Lead checks dependencies and implementation risks.",
     "planning": "Order the proposed tasks by dependency and risk. PM checks business priorities. QA proposes stable case IDs, steps, expected results and regression scope before development.",
     "complete": "QA summarizes delivered evidence. Lead checks integration. PM checks business acceptance.",
-    "retro": "Identify delivery problems and concrete process improvements from the completed sprint.",
+    "retro": ("Review current sprint evidence. Select only justified practice codes from evidence.practices "
+              "in a lessons array. Exclude names, companies, teams, customer data, identifiers, secrets, "
+              "infrastructure and blame. No external feedback or issue creation."),
     "route": "Classify the failure. Route implementation to dev, scope to pm, design to architect, "
              "test defects to qa, and business decisions or uncertainty to owner.",
     "diagnose": "Investigate the routed failure and propose corrective action for owner review.",
@@ -89,12 +92,20 @@ def decision(response, stage):
     choices = ("pm", "architect", "qa", "dev", "owner") if stage == "route" else ("PASS", "REVISE", "ESCALATE")
     if response.get("verdict") not in choices:
         raise ValueError("Invalid team verdict")
-    return json.dumps({k: response[k] for k in ("summary", "verdict")})
+    result = {k: response[k] for k in ("summary", "verdict")}
+    if stage == "retro":
+        codes = response.get("lessons", [])
+        if not isinstance(codes, list) or any(k not in retro.PRACTICES for k in codes):
+            raise ValueError("Expected known lesson codes")
+        result["lessons"] = sorted(set(codes))
+    return json.dumps(result)
 
 
 def discuss(runner, state, stage, sha, issues, evidence):
     """Reconstruct the decision from durable job results, one poll at a time."""
     roles = STAGES[stage]
+    if stage == "retro" and evidence["report"]["retrospective"]["mode"] == "automatic":
+        roles = roles[:3]
     feedback = []
     for turn in range(1, runner.cfg["max_rounds"] + 1):
         draft = runner.ask(state, stage, roles[0], sha, issues, evidence, turn, feedback)

@@ -241,7 +241,7 @@ class Runner:
             if expected is not None and bodies != [expected]:
                 raise ValueError("Task changed during allocation")
             job["scope"] = fingerprint(bodies)
-        if role == "dev":
+        if role == "dev" and "stage" not in job:
             number = issues[0]
             job["paths"] = team.scope(self.cfg, number, bodies[0])
         # Changes to policy invalidate existing approval. Never re-run paid work
@@ -421,13 +421,29 @@ class Runner:
             issues += tasks
             evidence["approved_tasks"] = tasks
         elif phase == "complete":
-            issues += s["done"]
-            evidence["verified"] = s.get("verified", [])
+            if not flow.pending_closure(s):
+                return True
+            report = s["sprint_report"]
+            review = report.get("retrospective", {})
+            if not review or review["mode"] != flow.quality.retro.mode():
+                self.transition(s, "continue")
+                return False
+            if review.get("jobs"):
+                return True
+            issues += report["completed"]
+            evidence["verified"] = report["evidence"]
         elif phase not in ("discovery", "architecture"):
             return True
         result = team.discuss(self, s, stage, head, issues, evidence)
-        if result and phase == "complete":
-            result = team.discuss(self, s, "retro", head, issues, dict(acceptance=result))
+        if result and phase == "complete" and review["mode"] != "disabled":
+            result = team.discuss(self, s, "retro", head, issues,
+                                  dict(acceptance=result, report=report,
+                                       practices=flow.quality.retro.PRACTICES))
+            if result:
+                cmd = flow.arguments(["continue", "--at", str(s["revision"])])
+                flow.run(cmd, retro_votes=result)
+                self.notify("decision", "Retrospective ready. Review the updated sprint report.")
+                return False
         return bool(result)
 
     def route(self, s):
@@ -453,7 +469,7 @@ class Runner:
         if phase in team.STAGES and not self.collaborate(s, head):
             return s
         if flow.pending_closure(s):
-            self.notify("decision", "Owner sprint closure required. Inspect the report with coordinate.py status")
+            self.notify("decision", s["next"])
             return s
         if (phase in ("planning", "complete") and self.cfg["auto_assign"]
                 and self.cfg["roles"]["tech-lead"]["mode"] in ("autonomous", "supervised")):
@@ -597,10 +613,10 @@ class Runner:
                 self.dashboard()
                 config = self.cfg.copy()
                 config["publish_pr_work"] &= policy["allow_publish"]
-                if role == "dev":
+                if role == "dev" and "stage" not in job:
                     config["allowed_paths"] = job["paths"]
                 publisher = publish
-                if role == "dev" and self.cfg["auto_merge"]:
+                if role == "dev" and "stage" not in job and self.cfg["auto_merge"]:
                     from functools import partial
                     publisher = partial(publish, developer=self.developer())
                 active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publisher, check))
@@ -728,7 +744,7 @@ def main():
         print(json.dumps(dict(mode=cfg["mode"], owner=["requirements", "architecture", "task selection",
               "sprint closure", "production"], merge={level: delivery.roles(cfg, level) or "owner"
               for level in delivery.LEVELS}, quality=flow.quality.policy(),
-              regression_jobs=flow.quality.regression_jobs()), indent=2))
+              retrospective=flow.quality.retro.mode(), regression_jobs=flow.quality.regression_jobs()), indent=2))
         return
     if args.action == "stop":
         stop.touch()

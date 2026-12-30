@@ -94,6 +94,28 @@ Use your trusted CI adapter to normalize results into this format. Replace SHA w
 
 Run `python "$AW/quality.py" check results.json` at the tested commit. Supply separate counts and sources per suite, including traceability if enforced. Use actual coverage measurements. Label mocked results explicitly. A passing suite needs positive passes and zero failures and skips.
 
+## Sprint retrospectives
+
+The final verified task generates a retrospective in the sprint report. Review its observations and proposed preventive practices alongside quality results before deciding. Set the optional top-level field in `.agentwhale/quality.toml` before any table.
+
+```toml
+retrospective = "automatic"
+```
+
+| Mode | What happens before closure |
+|---|---|
+| `automatic` (default) | A local evidence review identifies repeat reviews, missing results, coverage gaps, failures and risks. With collaborative planning enabled, Tech Lead, PM and Architect can refine the findings. Their discussion is optional for closure. |
+| `team` | All seven roles must agree. Missing decisions, revisions and escalations block closure. The owner can request rework. |
+| `disabled` | Skip the retrospective and leave the lessons file untouched. Owner closure is still required. |
+
+For a discussion, enable `collaboration` and `auto_plan` in [local automation](automation.md). Run the worker in supervised or autonomous mode with the participating roles enabled. Allow for three acceptance jobs plus three or seven retrospective jobs per successful first round. Normal provider, approval, budget and retry limits apply. A local evidence review alone makes no model calls. Check the report's `retrospective.jobs` for completed discussion jobs. An empty list means no completed discussion. After a policy change or an upgrade from a pending v0.7.0 report, run `continue` and review the refreshed report ID.
+
+**What gets saved.** Closing or accepting risks writes the reviewed practices to `docs/lessons-learned.md` in the current checkout. Rework saves no lessons. The coordinator deduplicates rows and preserves existing custom text. Only predefined observations and actions can be added. No sprint IDs, names, companies, teams, links, customer details, raw comments or owner notes are copied. Existing custom text is not redacted. Inspect it before sharing. A documentation commit or PR is a separate action.
+
+Interactive roles consult the file before work. Automated workers receive recognized practices from the local document as guidance. The private sprint report and worker history can contain operational details. Keep them private. Discussion jobs use your configured model providers. The retrospective creates no issues, sends no telemetry and reports nothing to another repository. Only create a project follow-up with explicit permission.
+
+**Older sprints.** If the last completed sprint predates sprint reports, confirm its task IDs in delivery order. For example, run `python "$AW/coordinate.py" retro --at R 41 42` with the current revision and actual task IDs. This adds a report and requires a closure decision. The IDs must match the end of the verified delivery history. Check the sprint boundary yourself because older versions did not record it.
+
 ## Close a sprint
 
 Ask for coordinator status. Inspect the report, per-PR commits, coverage, risks and missing results. Totals count executions on verified heads. Unknown counts appear as null. Review pending work before closing. Use the interactive owner account to decide on that exact report. Substitute the displayed revision and report ID.

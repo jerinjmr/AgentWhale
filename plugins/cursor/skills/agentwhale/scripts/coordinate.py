@@ -227,6 +227,9 @@ def decide(s, args):
     require(pending_closure(s), "No sprint awaiting closure")
     report = s["sprint_report"]
     require(args.owner_confirmed and args.report == approval.digest(report), "Review the current sprint report")
+    review = report.get("retrospective")
+    require(review and review["mode"] == quality.retro.mode(), "Refresh the sprint report with continue")
+    require(args.outcome == "rework" or review["status"] != "pending", "Team retrospective required")
     owner = approval.identity(gate, s["repo"], s["branch"])
     require(args.outcome == "close" or args.note.strip(), "Describe the risks or requested work")
     require(bool(args.tasks) == (args.outcome == "rework"), "Rework requires follow-up task IDs")
@@ -241,6 +244,8 @@ def decide(s, args):
         s.update(phase="assignment", tasks=args.tasks)
         s.pop("sprint_report")
     else:
+        quality.retro.record(review)
+        decision["retrospective"] = review
         s["closed"] = True
     s.setdefault("decisions", []).append(decision)
 
@@ -260,6 +265,15 @@ def advance(s, args):
     require(s.get("repo", repo) == repo and s.get("branch", branch) == branch,
             "Repository or default branch changed. Check the remote")
     s.update(repo=repo, branch=branch)
+    if action == "retro":
+        require(phase == "complete" and not s.get("closed") and "sprint_report" not in s,
+                "Backfill only a completed sprint without a report")
+        delivered = [item["task"] for item in s.get("verified", [])]
+        require(delivered[-len(args.tasks):] == args.tasks and len(set(args.tasks)) == len(args.tasks)
+                and s["done"][-len(args.tasks):] == args.tasks, "Specify the verified final sprint in delivery order")
+        s.update(sprint_offset=len(delivered) - len(args.tasks), planned=args.tasks, closed=False)
+        s["sprint_report"] = quality.report(s)
+        return
     if action == "decide":
         decide(s, args)
         return
@@ -335,6 +349,9 @@ def arguments(argv):
     commands.add_parser("status")
     commands.add_parser("rules")
     commands.add_parser("pause")
+    cmd = commands.add_parser("retro", help="Backfill the last completed legacy sprint")
+    cmd.add_argument("--at", type=positive, required=True)
+    cmd.add_argument("tasks", type=positive, nargs="+")
     cmd = commands.add_parser("decide")
     cmd.add_argument("--at", type=positive, required=True)
     cmd.add_argument("--report", required=True)
@@ -361,7 +378,7 @@ def arguments(argv):
     return parser.parse_args(argv)
 
 
-def run(args):
+def run(args, *, retro_votes=None):
     root = Path(git("rev-parse", "--show-toplevel")).resolve()
     require(Path.cwd() == root, "Run from the Git project root")
     folder = Path(git("rev-parse", "--git-common-dir")).resolve()
@@ -402,7 +419,15 @@ def run(args):
             return approval.command(sys.modules[__name__], db, s, args)
         elif args.action != "status":
             require(args.action == "pause" or args.at == revision, "Stale revision. Refresh status")
+            if args.action == "decide":
+                conn.execute("BEGIN IMMEDIATE")
+                require(conn.execute("SELECT data FROM workflow WHERE id=1").fetchone() == row,
+                        "State changed. Refresh status")
             advance(s, args)
+            if args.action == "continue" and pending_closure(s):
+                report = s["sprint_report"]
+                if retro_votes is not None or report.get("retrospective", {}).get("mode") != quality.retro.mode():
+                    report["retrospective"] = quality.retro.review(report, retro_votes)
         if args.action != "status" and (not row or s != json.loads(row[0])):
             s["revision"] = revision + 1
             if row:
@@ -416,6 +441,13 @@ def run(args):
         role, instruction = None, "Paused. Resume only at the owner's request."
     elif pending_closure(s):
         role, instruction = None, "Present sprint_report to the owner for a decision."
+        review = s["sprint_report"].get("retrospective")
+        if not review:
+            instruction = "Run continue to refresh the retrospective."
+        elif review["status"] == "pending":
+            instruction = "Await seven-role retrospective. Enable collaboration and auto_plan or request rework."
+        elif review["status"] == "ready":
+            instruction = "Present the report. Closing saves the listed practices to docs/lessons-learned.md."
         s["report_id"] = approval.digest(s["sprint_report"])
     elif s.get("waiting"):
         role, instruction = None, str(s["waiting"])
