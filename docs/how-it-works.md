@@ -18,10 +18,11 @@ flowchart TD
     Gate -->|Failure| Route{Tech Lead routes findings}
     Route -->|Code fix| Dev
     Route -->|Scope, design, tests or retry limit| Help([Specialist and owner review])
-    Gate -->|All pass| Risk{Eligible for automatic merge?}
+    Gate -->|All pass| Sign[Independent Architect and Tech Lead reviews]
+    Sign -->|Changes needed| Route
+    Sign -->|Both pass| Risk{Eligible for automatic merge?}
     Risk -->|No| Human([Owner merges])
-    Risk -->|Yes| Sign[Tech Lead and Architect when required]
-    Sign -->|Approved| Auto[Runner merges pinned commit]
+    Risk -->|Yes| Auto[Runner merges pinned commit]
     Auto --> Merge[Verify closure and regression checks]
     Human --> Merge
     Merge -->|More tasks| Lead

@@ -10,15 +10,14 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 
 ## Features
 
-- **Plan together.** PM and Architect refine requirements. Tech Lead checks feasibility and assigns work.
-- **Build in parallel.** Up to five developers can tackle independent tasks while Reviewer and QA check each PR.
-- **Choose how each role runs.** Set its automation mode, provider, model and weekly budget.
-- **[Approve plans in chat](docs/coordinator.md#approve-a-plan-in-chat).** Review the exact PR and stories, then authorize the merge and label changes in one reply.
-- **Stay in control.** Set [quality gates and merge rules](docs/quality.md). High-risk PRs need you by default. Review the sprint report before closing.
-- **Learn from each sprint.** Review [anonymous lessons](docs/quality.md#sprint-retrospectives) before saving them in your project.
-- **Design tests early.** Trace acceptance criteria to versioned cases, PRs and test results.
+- **[Personal or team mode](docs/quality.md#github-identity).** Use your GitHub login on your own repository or separate developer and reviewer accounts.
+- **Plan and build together.** Turn requirements into test cases and assign independent tasks to up to five developers.
+- **Review every ready PR.** Reviewer, QA and CI check the same commit. Architect and Tech Lead each sign off before an automatic merge.
+- **[Control automation](docs/automation.md).** Set permissions and budgets by role. Automatic merging is opt-in. High-risk PRs need you by default.
+- **[Close the sprint](docs/quality.md#sprint-retrospectives).** Review test results and risks, request rework or accept the sprint. Choose an automatic retrospective or require all seven roles to agree.
+- **Reuse lessons.** Save anonymous practices in `docs/lessons-learned.md` when you close the sprint. No automatic upstream feedback.
 
-[Compare automation modes](docs/automation.md)
+[How to approve a plan in chat](docs/coordinator.md#approve-a-plan-in-chat) · [Configure quality gates](docs/quality.md)
 
 ## Meet the seven agents
 

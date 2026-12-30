@@ -1,6 +1,7 @@
 """Conservative, opt-in implementation merges. Agents never receive merge tools."""
 import json
 import re
+from urllib.parse import quote
 from pathlib import Path
 
 if __package__:
@@ -9,6 +10,7 @@ else:
     import coordinate as flow
 
 gate = flow.gate
+SIGNERS = ("architect", "tech-lead")
 LEVELS = ("low", "medium", "high", "critical")
 CONTROL = re.compile(r"(^|/)(\.github|\.agentwhale|\.agents?|\.claude(-plugin)?|\.codex(-plugin)?|\.cursor(-plugin)?|\.grok|"
                      r"agents\.md|claude\.md|codeowners|jenkinsfile|\.git[^/]*|\.env[^/]*|"
@@ -50,14 +52,19 @@ def risk(files, total):
     return max(reasons.values(), key=LEVELS.index), reasons
 
 
+def developer(cfg):
+    if cfg.get("identity_mode", "team") == "team" and (cfg["auto_merge"] or cfg.get("auto_signoff")):
+        return cfg["developer_actor"]
+    return cfg["actor"]
+
+
 def roles(cfg, level):
-    if (cfg["mode"] != "autonomous" or not cfg["auto_merge"] or level == "critical"
-            or level == "high" and not cfg["auto_merge_high_risk"]):
+    if (cfg["mode"] != "autonomous" or not cfg["auto_merge"] or level not in LEVELS or level == "critical"
+            or level == "high" and (cfg.get("identity_mode") == "personal" or not cfg["auto_merge_high_risk"])):
         return ()
-    signers = ("tech-lead",) if level == "low" else ("architect", "tech-lead")
-    if any(cfg["roles"][r]["mode"] != "autonomous" for r in (*signers, "reviewer", "qa")):
+    if any(cfg["roles"][r]["mode"] != "autonomous" for r in (*SIGNERS, "reviewer", "qa")):
         return ()
-    return signers
+    return SIGNERS
 
 
 def inspect(runner, s):
@@ -67,9 +74,8 @@ def inspect(runner, s):
     author = pr["user"]["login"]
     if (task not in cfg["approved_tasks"] or pr["draft"] or pr["merged"]
             or pr["head"]["repo"]["full_name"] != cfg["repository"]
-            or pr["head"]["sha"] != s["sha"] or author != cfg["developer_actor"]
-            or author.lower() == cfg["actor"].lower() or pr.get("mergeable_state") != "clean"
-            or pr.get("mergeable") is not True
+            or pr["head"]["sha"] != s["sha"] or author != developer(cfg)
+            or (author.lower() == cfg["actor"].lower()) != (cfg.get("identity_mode") == "personal")
             or re.findall(r"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+(\S+)", pr["body"]) != [f"#{task}"]):
         raise ValueError("Owner merge required: PR source, scope or mergeability")
     files = gate.pages(f"pulls/{number}/files?per_page=100")
@@ -78,19 +84,16 @@ def inspect(runner, s):
     if any(not any(n == p or p.endswith("/") and n.startswith(p) for p in paths) for n in reasons):
         raise ValueError("PR outside authorized scope")
     return dict(risk=level, paths=reasons, author=author, head=s["sha"], base=pr["base"]["sha"],
+                clean=pr.get("mergeable_state") == "clean" and pr.get("mergeable") is True,
                 task=task, title=pr["title"], body=pr["body"], quality=s.get("quality"))
 
 
 def attempt(runner, s, policy_hash, recheck):
     cfg, db = runner.cfg, runner.db
-    if not cfg["auto_merge"] or cfg["mode"] != "autonomous":
+    if not (cfg["auto_merge"] or cfg.get("auto_signoff")) or cfg["mode"] not in ("supervised", "autonomous"):
         return False
     info = inspect(runner, s)
     runner.notify("risk", json.dumps(info["paths"], sort_keys=True))
-    required = roles(cfg, info["risk"])
-    if not required:
-        runner.notify("decision", f"Owner merge required for PR #{s['pr']} ({info['risk']})")
-        return False
     # A published PASS alone is insufficient. Require distinct, successful local jobs.
     proof = {}
     for kind in ("review", "test"):
@@ -98,22 +101,30 @@ def attempt(runner, s, policy_hash, recheck):
         if not row or row["state"] != "done" or row["policy"] != policy_hash or not row["result"].startswith("PASS\n"):
             return False
         proof[kind] = dict(job=row["id"], result=row["result"])
-    decisions = []
-    for role in required:
-        vote = runner.ask(s, "signoff", role, s["sha"], s["tasks"][:1],
-                          dict(info, checks=proof), 1, list(decisions), s["pr"])
-        if not vote or vote["verdict"] != "PASS":
+    # Both specialists independently inspect the same diff and evidence.
+    decisions = [runner.ask(s, "signoff", role, s["sha"], s["tasks"][:1],
+                            dict(info, checks=proof), 1, [], s["pr"]) for role in SIGNERS]
+    for role, vote in zip(SIGNERS, decisions):
+        if not vote or vote.get("role") != role or vote["verdict"] != "PASS":
             runner.notify("decision", f"PR #{s['pr']} needs {role} signoff or owner review")
             return False
-        decisions.append(vote)
-    if len({d["job"] for d in decisions}) != len(required):
+    if len({d["job"] for d in [*decisions, *proof.values()]}) != 4:
+        return False
+    if not roles(cfg, info["risk"]) or not info["clean"]:
+        runner.notify("decision", f"Architect and Tech Lead passed PR #{s['pr']} at {s['sha']}. "
+                      f"Owner merge required ({info['risk']}).")
         return False
     # Never bypass branch protections or retry an ambiguous network write.
     meta = gate.gh("api", "repos/" + cfg["repository"])
-    if (meta["permissions"]["admin"] or meta["permissions"].get("maintain")
-            or not meta["permissions"]["push"] or not meta["allow_squash_merge"]
-            or meta["owner"]["login"].lower() == cfg["actor"].lower()):
-        raise ValueError("Use a non-admin worker with no bypass rights")
+    personal = cfg.get("identity_mode") == "personal"
+    if not meta["permissions"]["push"] or not meta["allow_squash_merge"]:
+        raise ValueError("Squash merge unavailable")
+    if personal:
+        if meta["owner"]["type"] != "User" or meta["owner"]["login"] != cfg["actor"]:
+            raise ValueError("Personal delivery requires the repository owner")
+    elif (meta["permissions"]["admin"] or meta["permissions"].get("maintain")
+          or meta["owner"]["login"].lower() == cfg["actor"].lower()):
+        raise ValueError("Use a non-admin team worker with no bypass rights")
     if gate.api("issues?state=open&labels=S1&per_page=1"):
         raise ValueError("Open S1")
     if (flow.evidence(s["pr"], s["sha"]) != {"reviewer": "PASS", "qa": "PASS"}
@@ -121,6 +132,17 @@ def attempt(runner, s, policy_hash, recheck):
             or inspect(runner, s) != info):
         raise ValueError("Changed merge evidence")
     recheck()
+    # Do not use an owner's potential exemption on a protected branch.
+    if personal:
+        branch = gate.api("branches/" + quote(runner.branch, safe=""))
+        if branch.get("protected") is not False or branch["commit"]["sha"] != info["base"]:
+            raise ValueError("Protected or changed base. Owner review required")
+    reviews = {}
+    for review in gate.pages(f"pulls/{s['pr']}/reviews?per_page=100"):
+        if review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            reviews[review["user"]["login"]] = review["state"]
+    if "CHANGES_REQUESTED" in reviews.values():
+        raise ValueError("Outstanding changes requested")
     key = (cfg["repository"], s["pr"], s["sha"])
     if not db.execute("INSERT OR IGNORE INTO merge_attempts VALUES (?,?,?,?)",
                       (*key, json.dumps(decisions))).rowcount:
