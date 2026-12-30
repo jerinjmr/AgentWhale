@@ -21,7 +21,18 @@ ROLES = ("pm", "architect", "tech-lead", "dev", "reviewer", "qa", "release")
 PROVIDERS = ("claude", "codex", "grok", "copilot")
 
 
-def invoke(argv, cwd, timeout, *, stdin=None, worker=False, env=None):
+class ProviderLimited(RuntimeError):
+    """A provider explicitly rejected the request before any project effects."""
+
+
+def quota_error(message):
+    return bool(re.search(r"(?i)\b(usage limit (?:reached|exceeded)|you[’']ve hit your usage limit|"
+                          r"you[’']ve hit your (?:session|weekly) limit|rate.limit.exceeded|"
+                          r"too many requests|rate limit reached|quota exceeded|resource_exhausted)\b",
+                          message))
+
+
+def invoke(argv, cwd, timeout, *, stdin=None, worker=False, env=None, provider=False):
     env = (os.environ if env is None else env).copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     if worker:
@@ -42,6 +53,8 @@ def invoke(argv, cwd, timeout, *, stdin=None, worker=False, env=None):
             proc.wait()
             raise
         if proc.returncode:
+            if provider and quota_error(errors):
+                raise ProviderLimited()
             raise RuntimeError(f"{Path(argv[0]).name} exited {proc.returncode}")
         return output
 
@@ -51,8 +64,9 @@ def command(provider, model, amount):
     request = "Read AW_REQUEST.md in this folder. Return the requested JSON only."
     model_args = ["--model", model] if model else []
     if provider == "claude":
-        return ["claude", "-p", request, "--output-format", "json", "--max-budget-usd",
-                str(amount), "--allowedTools", "Read", "Glob", "Grep", *model_args]
+        budget_args = ["--max-budget-usd", str(amount)] if amount is not None else []
+        return ["claude", "-p", request, "--output-format", "json", *budget_args,
+                "--allowedTools", "Read", "Glob", "Grep", *model_args]
     if provider == "codex":
         return ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only",
                 *model_args, request]
@@ -217,10 +231,12 @@ def execute(job, cfg, publish, check):
         provider = cfg["providers"][job["role"]]
         argv = command(provider, cfg["models"].get(job["role"]), cfg["reserve_usd"])
         check()
-        raw = invoke(argv, work, cfg["timeout_seconds"], worker=True)
+        raw = invoke(argv, work, cfg["timeout_seconds"], worker=True, provider=True)
         if provider == "claude":
             result = json.loads(raw)
             if result.get("is_error"):
+                if quota_error(str(result.get("result", ""))):
+                    raise ProviderLimited()
                 raise ValueError("Provider reported failure")
             raw = result["result"]
         response = json.loads(raw)

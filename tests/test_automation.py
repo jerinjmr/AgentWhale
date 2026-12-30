@@ -217,7 +217,7 @@ class Polling(unittest.TestCase):
         self.configure(actor="other")
         with self.assertRaises(ValueError):
             self.tick()
-        self.configure()
+        self.configure(budget_mode="ledger")
         self.reserve.side_effect = SystemExit("No budget")
         self.tick()
         self.execute.assert_not_called()
@@ -252,7 +252,7 @@ class Polling(unittest.TestCase):
         self.plan()
         self.call("sprint 4")
         self.pr = True
-        self.configure(publish_pr_work=True)
+        self.configure(publish_pr_work=True, budget_mode="ledger")
         self.policies('''[roles.qa]
 mode = "supervised"
 provider = "claude"
@@ -409,6 +409,60 @@ weekly_budget_usd = 1''')
         self.assertEqual(len(review["jobs"]), 7)
         self.assertEqual(jobs[0]["evidence"]["verified"][0]["sha"], self.sha)
 
+    def test_provider_default_has_no_ledger_or_run_cap(self):
+        self.bug = True
+        week = auto.datetime.now(auto.timezone.utc).strftime("%G-W%V")
+        for _ in range(11):
+            self.runner.db.execute("INSERT INTO runs VALUES (?,1)", (week,))
+        self.assertEqual(auto.settings(self.runner.file)["max_runs_per_week"], 0)
+        self.tick()
+        self.reserve.assert_not_called()
+        self.execute.assert_called_once()
+        self.assertIsNone(self.execute.call_args.args[1]["reserve_usd"])
+        self.assertFalse(self.runner.dashboard()["allocated_usd"])
+
+    def test_legacy_ledger_and_limit_validation(self):
+        self.configure(max_runs_per_week=10)
+        original = self.runner.file.read_text()
+        self.runner.file.write_text("\n".join(l for l in original.splitlines() if not l.startswith("budget_mode")))
+        self.assertEqual(auto.settings(self.runner.file)["budget_mode"], "ledger")
+        self.bug = True
+        self.tick()
+        self.reserve.assert_called_once()
+        for changes in [dict(max_runs_per_week=-1), dict(budget_mode="invalid")]:
+            self.configure(**changes)
+            with self.assertRaises(ValueError):
+                auto.settings(self.runner.file)
+
+    def test_quota_waits_and_resumes_only_live_job(self):
+        self.bug = True
+        self.execute.side_effect = [executor.ProviderLimited(), executor.ProviderLimited(), "done"]
+        self.tick()
+        self.tick()
+        self.execute.assert_called_once()
+        self.assertIn("codex", self.runner.dashboard()["cooldowns"])
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "ready")
+        for delay in (900, 1800):
+            self.assertEqual(self.runner.db.execute("SELECT delay FROM cooldowns").fetchone()[0], delay)
+            self.runner.db.execute("UPDATE cooldowns SET until_time=0")
+            self.bug = False
+            self.tick()
+            self.bug = True
+            self.tick()
+        self.assertEqual(self.execute.call_count, 3)
+        self.assertFalse(self.runner.dashboard()["cooldowns"])
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "done")
+
+    def test_provider_cooldown_does_not_block_other_provider(self):
+        self.plan()
+        self.call("sprint 4")
+        self.pr = True
+        self.policies('[roles.qa]\nprovider = "claude"')
+        self.runner.db.execute("INSERT INTO cooldowns VALUES ('codex', 9999999999, 900)")
+        self.tick()
+        self.execute.assert_called_once()
+        self.assertEqual(self.execute.call_args.args[0]["role"], "qa")
+
     def test_run_cap_and_deduplication(self):
         self.plan()
         self.configure(max_runs_per_week=1)
@@ -443,6 +497,16 @@ weekly_budget_usd = 1''')
 
 
 class AdapterTests(unittest.TestCase):
+    def test_quota_is_only_recognized_on_provider_errors(self):
+        self.assertNotIn("--max-budget-usd", executor.command("claude", "", None))
+        self.assertIn("--max-budget-usd", executor.command("claude", "", "2"))
+        cmd = [sys.executable, "-c", "import sys; sys.exit('Usage limit reached')"]
+        with self.assertRaises(executor.ProviderLimited):
+            executor.invoke(cmd, Path.cwd(), 10, provider=True)
+        with self.assertRaisesRegex(RuntimeError, "exited"):
+            executor.invoke(cmd, Path.cwd(), 10)
+        self.assertFalse(executor.quota_error("invalid login"))
+
     def test_four_routes(self):
         for provider in executor.PROVIDERS:
             cmd = executor.command(provider, "model", "1")
