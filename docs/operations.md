@@ -4,7 +4,7 @@ Run commands at the project root. Replace `/installed/skills` with the absolute 
 
 ## Protect the default branch
 
-Run setup from the target repository. Confirm the target with `gh repo view`. Use an owner account for administration and a separate, limited account for agent-created PRs. Keep owner tokens out of the agent environment. Require owner review through a catch-all entry such as `* @your-handle` in the target's `.github/CODEOWNERS`. Check for later patterns that override it. The owner needs write access.
+Run setup from the target repository. Confirm the target with `gh repo view`. For team delivery use separate developer and supervisor accounts. For a single owner see [personal mode](quality.md#github-identity). Keep owner tokens out of the agent environment. Require owner review through a catch-all entry such as `* @your-handle` in the target's `.github/CODEOWNERS`. Check for later patterns that override it. The owner needs write access.
 
 First merge CODEOWNERS and a working CI workflow. Confirm the job names in `.agentwhale/checks.json` on PRs and default branch pushes. Preview with the owner account.
 

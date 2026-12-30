@@ -4,26 +4,52 @@ All seven roles share the same policy in Claude Code, Codex, Cursor with Grok Bu
 
 Upgrading preserves existing settings. Automatic merges start **off**, including in autonomous mode. No quality file is required. Finish active reviews before changing policy and check `python "$AW/automation.py" policy` after changes.
 
+## GitHub identity
+
+Set `identity_mode` at the top of the local automation file. This selects the GitHub login arrangement independently of automation level and retrospective mode. All four plugins use the same settings. Older configurations default to team mode and keep their existing permissions.
+
+| Mode | Who opens the PR | Who runs checks and requests eligible merges |
+|---|---|---|
+| `personal` | Your own GitHub login | The same login on your own user-owned repository |
+| `team` | The configured developer account | A separate collaborator with write access and no admin, maintain or bypass privileges |
+
+**Personal setup.** Use the exact login reported by `gh api user --jq .login`. Leave `developer_actor` empty. No second token is needed. Use a trusted, isolated environment. Only the supervisor should have access to GitHub credentials.
+
+```toml
+identity_mode = "personal"
+repository = "your-login/project"
+actor = "your-login"
+developer_actor = ""
+```
+
+**Team setup.** Use the example below with two identities for automated signoff or merge. For both modes, combine your identity settings with the job settings below. Edit existing keys once. Check `automation policy` before polling.
+
 ## Decide who can merge
 
 Manual leaves control with you. Monitor observes. Supervised queues enabled jobs for your approval. Only autonomous can merge, and only for explicitly authorized tasks. A more restrictive role can prevent automatic signoff. You retain requirements, architecture, sprint selection, sprint closure and release decisions.
 
 | Highest risk | Examples | After opting in |
 |---|---|---|
-| Low | Documentation or tests | Tech Lead |
+| Low | Documentation or tests | Architect and Tech Lead |
 | Medium | Ordinary feature code | Architect and Tech Lead |
-| High | Authentication, billing, database changes | Human by default. A separate opt-in requires Architect and Tech Lead |
-| Critical | CI, policy files, destructive SQL | Always human |
+| High | Authentication, billing, database changes | Both signoffs plus human action. Only team mode supports an explicit high-risk opt-in |
+| Critical | CI, policy files, destructive SQL | Both signoffs plus human action |
 
 The runner checks paths on both sides of renames and scans patches for risk indicators. Inspect the dashboard for per-file levels. Classification is heuristic. Keep sensitive areas outside allowed paths and enforce mandatory reviews with GitHub rules. Keep your branch protected, require current CI and up-to-date branches, and give the runner no bypass rights.
+
+Personal mode defers protected or unknown branch status to the owner to avoid using admin exemptions. Keep protections in place. Automated signoffs can still run. An open change request blocks automatic merging.
 
 Edit these **top-level fields** in the local file printed by `automation init`. Adapt the scope and trusted test command to your project.
 
 ```toml
-mode = "autonomous"
+identity_mode = "team"
 repository = "org/project"
 actor = "review-worker"
 developer_actor = "dev-worker"
+
+# Shared job settings for either identity mode
+mode = "autonomous"
+auto_signoff = true
 auto_review = true
 auto_test = true
 publish_pr_work = true
@@ -34,9 +60,11 @@ allowed_paths = ["src/", "tests/"]
 test_command = ["python", "-m", "unittest", "discover", "-s", "tests"]
 ```
 
-Use separate GitHub logins. Authenticate the supervisor as a collaborator with write access without maintain or admin privileges. If it also publishes development branches, provide `GH_AGENTWHALE_DEV_TOKEN` for the developer through the isolated runner's secret store. Never commit credentials. Run only trusted code on isolated disposable infrastructure. Environment filtering alone cannot isolate processes from the host or stored credentials.
+Set `auto_signoff = true` and `auto_merge = false` for reviews with manual merges. Enabling automatic merges always enables both signoffs. Each decision consumes a separate job. Plan for at least four jobs per ready PR plus retries and retrospective work.
 
-The developer opens a same-repo PR with a single standalone `Fixes #42`. Reviewer and QA must each run successfully and publish evidence on that head. Internal decisions do not count toward GitHub's required human reviews. The runner checks scope, current policy, CI, evidence, mergeability and S1 blockers before requesting a squash merge pinned to the head. If the outcome is uncertain, inspect GitHub manually. It will not resubmit that head. The next task waits for verified issue closure and configured post-merge checks.
+In team mode, if the supervisor also publishes development branches, provide `GH_AGENTWHALE_DEV_TOKEN` for the developer through the isolated runner's secret store. Never commit credentials. Run only trusted code on isolated disposable infrastructure. Environment filtering alone cannot isolate processes from the host or stored credentials.
+
+The developer opens a same-repo PR with a single standalone `Fixes #42`. Reviewer and QA must each run successfully and publish evidence on that head. The Architect and Tech Lead independently review the diff and evidence on that revision. Inspect their decisions with `automation history`. The runner requires four distinct successful local jobs even if comments already say PASS. It posts review comments only. Internal decisions do not satisfy GitHub’s required human reviews. The runner checks scope, current policy, CI, evidence, mergeability and S1 blockers before requesting a squash merge pinned to the head. If the outcome is uncertain, inspect GitHub manually. It will not resubmit that head. The next task waits for verified issue closure and configured post-merge checks.
 
 ## Plan tests before coding
 

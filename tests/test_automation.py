@@ -21,6 +21,8 @@ class Polling(unittest.TestCase):
     reports = fixture.WorkflowTests.reports
 
     def api(self, path):
+        if path == "branches/main" and getattr(self, "personal", False):
+            return dict(commit=dict(sha=self.branch_sha), protected=False)
         if path == "issues/8":
             return dict(number=8, labels=[{"name": "bug"}], state="open", body="Crash", title="Bug")
         result = fixture.WorkflowTests.api(self, path)
@@ -29,7 +31,7 @@ class Polling(unittest.TestCase):
             result["user"] = {"login": "worker"}
             result["number"] = 6
             if getattr(self, "builder", False):
-                result.update(user={"login": "builder"}, changed_files=1, title="Implement",
+                result.update(user={"login": "worker" if getattr(self, "personal", False) else "builder"}, changed_files=1, title="Implement",
                               mergeable=True, mergeable_state="clean")
                 result["base"]["sha"] = self.branch_sha
         return result
@@ -87,16 +89,42 @@ class Polling(unittest.TestCase):
         self.assertEqual(self.tick()["tasks"], [5])
         self.execute.assert_not_called()
 
+    def test_default_team_mode_and_personal_configuration(self):
+        self.assertEqual(auto.settings(self.runner.file)["identity_mode"], "team")
+        old = self.runner.file.read_text().splitlines()
+        self.runner.file.write_text("\n".join(x for x in old if not x.startswith(("identity_mode", "auto_signoff"))))
+        self.assertEqual(auto.settings(self.runner.file)["identity_mode"], "team")
+        for fields in [dict(identity_mode="unknown"), dict(identity_mode="personal"),
+                       dict(identity_mode="personal", repository="worker/demo", developer_actor="other"),
+                       dict(identity_mode="personal", repository="worker/demo", auto_merge_high_risk=True),
+                       dict(identity_mode="team", auto_merge=True, developer_actor="worker")]:
+            self.configure(**fields)
+            with self.assertRaises(ValueError):
+                auto.settings(self.runner.file)
+
+    def test_personal_delivery_until_owner_checkpoint(self):
+        self.personal = True
+        self.repo = "worker/demo"
+        self.delivery_cycle()
+
     def test_opt_in_delivery_until_owner_checkpoint(self):
+        self.personal = False
+        self.delivery_cycle()
+
+    def delivery_cycle(self):
         self.plan()
         self.call("sprint 4")
         self.pr = True
         self.builder = True
-        self.configure(auto_merge=True, developer_actor="builder", allowed_paths=["src/"],
+        self.configure(auto_merge=True, developer_actor="" if self.personal else "builder",
+                       identity_mode="personal" if self.personal else "team", allowed_paths=["src/"],
                        approved_tasks=[4], publish_pr_work=True)
         original = auto.gate.gh
 
         def github(*args):
+            if self.personal and args == ("api", "repos/worker/demo"):
+                return dict(permissions=dict(admin=True, push=True), allow_squash_merge=True,
+                            owner={"login": "worker", "type": "User"})
             if args == ("api", "repos/team/demo"):
                 return dict(permissions=dict(admin=False, push=True), allow_squash_merge=True,
                             owner={"login": "team"})

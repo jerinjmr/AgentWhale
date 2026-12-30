@@ -160,12 +160,12 @@ class MergeTests(unittest.TestCase):
         self.runner.branch = "main"
         self.runner.notify = lambda *args: None
         self.runner.enqueue = lambda *a: dict(state="done", policy="cfg", result="PASS\nevidence", id=a[0])
-        self.runner.ask = lambda *a: dict(job=a[2], verdict="PASS")
+        self.runner.ask = lambda *a: dict(role=a[2], job=a[2], verdict="PASS")
         self.enterContext(patch.object(auto.flow, "pull", return_value=self.pr))
         self.enterContext(patch.object(auto.flow, "evidence", return_value=dict(reviewer="PASS", qa="PASS")))
         self.enterContext(patch.object(auto.gate, "gate", return_value="abc"))
         self.enterContext(patch.object(auto.gate, "api", return_value=[]))
-        self.enterContext(patch.object(auto.gate, "pages", return_value=changes()))
+        self.pages = self.enterContext(patch.object(auto.gate, "pages", return_value=changes()))
         self.gh = self.enterContext(patch.object(auto.gate, "gh", side_effect=lambda *a:
                                    dict(merged=True) if "PUT" in a else self.repo))
 
@@ -184,11 +184,76 @@ class MergeTests(unittest.TestCase):
         self.cfg["auto_merge_high_risk"] = True
         self.assertEqual(delivery.roles(self.cfg, "high"), ("architect", "tech-lead"))
         self.assertFalse(delivery.roles(self.cfg, "critical"))
-        self.assertEqual(delivery.roles(self.cfg, "low"), ("tech-lead",))
+        self.assertEqual(delivery.roles(self.cfg, "low"), ("architect", "tech-lead"))
         for mode in ("manual", "monitor", "supervised"):
             self.cfg["mode"] = mode
             self.assertFalse(self.attempt())
         self.gh.assert_not_called()
+
+    def personal(self):
+        self.cfg.update(identity_mode="personal", repository="worker/demo", developer_actor="")
+        self.repo.update(owner=dict(login="worker", type="User"), permissions=dict(admin=True, push=True))
+        self.pr["user"]["login"] = "worker"
+        self.pr["head"]["repo"]["full_name"] = "worker/demo"
+        auto.gate.api.side_effect = lambda path: (dict(protected=False, commit=dict(sha="base"))
+                                                 if path == "branches/main" else [])
+
+    def test_personal_owner_can_merge_with_both_reviews(self):
+        self.personal()
+        self.assertTrue(self.attempt())
+        self.assertIn("sha=abc", self.gh.call_args.args)
+
+    def test_personal_protected_unknown_or_changed_base(self):
+        self.personal()
+        for branch in (dict(protected=True), {}, dict(protected=False, commit=dict(sha="moved"))):
+            auto.gate.api.side_effect = lambda path: branch if path == "branches/main" else []
+            with self.assertRaises(ValueError):
+                self.attempt()
+        self.assertFalse(any("PUT" in call.args for call in self.gh.call_args_list))
+
+    def test_personal_rejects_other_author_fork_and_organization(self):
+        self.personal()
+        self.pr["user"]["login"] = "different"
+        with self.assertRaises(ValueError):
+            self.attempt()
+        self.personal()
+        self.pr["head"]["repo"]["full_name"] = "other/demo"
+        with self.assertRaises(ValueError):
+            self.attempt()
+        self.personal()
+        self.repo["owner"]["type"] = "Organization"
+        with self.assertRaises(ValueError):
+            self.attempt()
+        self.assertFalse(any("PUT" in call.args for call in self.gh.call_args_list))
+
+    def test_high_risk_gets_both_reviews_and_never_personal_merge(self):
+        self.personal()
+        self.pages.return_value = changes("src/billing.ts")
+        with patch.object(self.runner, "ask", wraps=self.runner.ask) as ask:
+            self.assertFalse(self.attempt())
+            self.assertCountEqual([c.args[2] for c in ask.call_args_list], ["architect", "tech-lead"])
+            self.assertTrue(all(c.args[7] == [] for c in ask.call_args_list))
+        self.gh.assert_not_called()
+
+    def test_missing_duplicate_or_reused_job_never_merges(self):
+        self.personal()
+        for response in (None, "same", "test"):
+            self.runner.ask = lambda *a: response and dict(role=a[2], job=response, verdict="PASS")
+            self.assertFalse(self.attempt())
+        self.gh.assert_not_called()
+
+    def test_signoff_only_and_native_review_blocks(self):
+        self.cfg.update(auto_signoff=True, auto_merge=False)
+        with patch.object(self.runner, "ask", wraps=self.runner.ask) as ask:
+            self.assertFalse(self.attempt())
+            self.assertEqual(ask.call_count, 2)
+        self.gh.assert_not_called()
+        self.cfg["auto_merge"] = True
+        self.pages.side_effect = lambda path: ([dict(state="CHANGES_REQUESTED", user=dict(login="human"))]
+                                               if "/reviews?" in path else changes())
+        with self.assertRaisesRegex(ValueError, "Outstanding"):
+            self.attempt()
+        self.assertFalse(any("PUT" in call.args for call in self.gh.call_args_list))
 
     def test_no_author_or_stale_approvals(self):
         self.pr["user"]["login"] = "worker"

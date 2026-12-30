@@ -43,19 +43,28 @@ def settings(file):
     defaults = tomllib.loads(TEMPLATE.read_text(encoding="utf8"))
     if "roles" not in cfg and all(type(cfg.get(k)) is int for k in ("max_parallel_workers", "max_parallel_developers")):
         cfg["max_parallel_workers"] = max(cfg["max_parallel_workers"], cfg["max_parallel_developers"])
-    for key in ("roles", "collaboration", "max_rounds", "auto_merge", "auto_merge_high_risk", "developer_actor"):
+    for key in ("roles", "collaboration", "max_rounds", "auto_merge", "auto_merge_high_risk", "developer_actor",
+                "identity_mode", "auto_signoff"):
         cfg.setdefault(key, defaults[key])
     if set(cfg) != set(defaults) or any(type(cfg[k]) is not type(v) for k, v in defaults.items()):
         raise ValueError("Missing, unknown or mistyped automation settings")
     if cfg["mode"] not in ("manual", "monitor", "supervised", "autonomous"):
         raise ValueError("Unknown automation mode")
-    if cfg["auto_merge_high_risk"] and not cfg["auto_merge"]:
-        raise ValueError("High-risk automation requires explicit auto_merge")
-    if cfg["auto_merge"] and (not re.fullmatch(r"[\w-]+", cfg["developer_actor"])
-            or cfg["developer_actor"].lower() == cfg["actor"].lower()
-            or not cfg["allowed_paths"] or not cfg["auto_review"] or not cfg["auto_test"]
-            or not cfg["publish_pr_work"]):
-        raise ValueError("Automatic merge needs separate identities, paths, review, QA and publication")
+    if cfg["identity_mode"] not in ("personal", "team"):
+        raise ValueError("Expected personal or team identity_mode")
+    personal = cfg["identity_mode"] == "personal"
+    if personal and cfg["developer_actor"]:
+        raise ValueError("Leave developer_actor empty in personal mode")
+    if personal and cfg["repository"].split("/")[0].lower() != cfg["actor"].lower():
+        raise ValueError("Personal mode requires your own repository")
+    if cfg["auto_merge_high_risk"] and (personal or not cfg["auto_merge"]):
+        raise ValueError("High-risk automation requires team mode and explicit auto_merge")
+    if cfg["auto_merge"] or cfg["auto_signoff"]:
+        if not personal and (not re.fullmatch(r"[\w-]+", cfg["developer_actor"])
+                             or cfg["developer_actor"].lower() == cfg["actor"].lower()):
+            raise ValueError("Team delivery requires separate developer and supervisor identities")
+        if not (cfg["allowed_paths"] and cfg["auto_review"] and cfg["auto_test"] and cfg["publish_pr_work"]):
+            raise ValueError("Delivery needs paths, review, QA and report publication")
     team.configure(cfg)
     cfg["rules_fingerprint"] = flow.rules.summary()["fingerprint"]
     if file != TEMPLATE and cfg["mode"] != "manual" and (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
@@ -105,6 +114,10 @@ def identity(cfg):
     repo, branch = flow.repository()
     if repo != cfg["repository"] or gate.gh("api", "user")["login"] != cfg["actor"]:
         raise ValueError("GitHub repository or worker account changed")
+    if cfg["identity_mode"] == "personal":
+        owner = gate.gh("api", "repos/" + repo)["owner"]
+        if owner["type"] != "User" or owner["login"] != cfg["actor"]:
+            raise ValueError("Personal mode requires the repository owner")
     return branch
 
 
@@ -220,11 +233,18 @@ class Runner:
                 print("\a", end="", flush=True)
 
     def enqueue(self, kind, sha, issues, pr=None, expected=None, **extra):
+        if self.cfg["identity_mode"] == "personal" and pr and extra.get("stage") not in ("discovery", "architecture"):
+            current = flow.pull(pr, self.branch)
+            if (current["draft"] or current["merged"] or current["head"]["sha"] != sha
+                    or current["user"]["login"] != self.cfg["actor"]
+                    or current["head"]["repo"]["full_name"] != self.cfg["repository"]
+                    or issues[0] not in self.cfg["approved_tasks"]):
+                raise ValueError("Personal jobs require an authorized same-repository owner PR")
         if "stage" in extra:
             role = extra.pop("participant")
             flag = "auto_fix" if extra["stage"] in ("route", "diagnose") else "auto_plan"
             if extra["stage"] == "signoff":
-                flag = "auto_merge"
+                flag = "auto_merge" if self.cfg["auto_merge"] else "auto_signoff"
         else:
             role, flag = JOBS[kind]
         mode = self.cfg["roles"][role]["mode"]
@@ -257,7 +277,7 @@ class Runner:
             key_data.pop("sha")
         key = fingerprint(key_data)
         previous = self.db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
-        if (previous and previous["state"] == "done" and "stage" in job
+        if (previous and previous["state"] == "done" and ("stage" in job or kind in ("review", "test"))
                 and previous["policy"] != fingerprint(self.cfg)):
             self.db.execute("UPDATE jobs SET key=? WHERE id=?", (f"prior-{previous['id']}", previous["id"]))
             previous = None
@@ -285,7 +305,7 @@ class Runner:
             return dict(json.loads(row["result"]), role=role, job=row["id"])
 
     def developer(self):
-        return self.cfg["developer_actor"] if self.cfg["auto_merge"] else self.cfg["actor"]
+        return delivery.developer(self.cfg)
 
     def merge(self, s):
         def recheck():
@@ -315,6 +335,11 @@ class Runner:
             if len(matches) > 1:
                 raise ValueError("Multiple matching implementation PRs")
             if matches:
+                if self.cfg["identity_mode"] == "personal" and tasks[0] not in self.cfg["approved_tasks"]:
+                    raise ValueError("Task outside personal authorization")
+                if matches[0]["draft"]:
+                    self.notify("waiting", f"PR #{matches[0]['number']} is still a draft")
+                    return s
                 number = matches[0]["number"]
                 self.notify("handoff", f"Detected PR #{number} for task #{tasks[0]}")
         if number:
@@ -518,7 +543,7 @@ class Runner:
                 if name not in s["reports"]:
                     self.enqueue(kind, s["sha"], s["tasks"][:1], s["pr"])
         elif phase == "merge":
-            if self.cfg["auto_merge"]:
+            if self.cfg["auto_merge"] or self.cfg["auto_signoff"]:
                 self.merge(s)
                 return s
             self.notify("decision", f"Owner merge required on PR #{s['pr']} at {s['sha']}")
@@ -553,6 +578,8 @@ class Runner:
                 raise ValueError("A PR already exists. Reconcile manually")
         if job["pr"]:
             pr = flow.pull(job["pr"], self.branch)
+            if (self.cfg["identity_mode"] == "personal" and pr["user"]["login"] != self.developer()):
+                raise ValueError("Unexpected personal PR author")
             if pr["merged"] or pr["draft"] or pr["head"]["repo"]["full_name"] != job["repo"]:
                 raise ValueError("Ineligible PR")
             if not re.search(rf"(?im)^Fixes #{job['issues'][0]}\b", pr["body"] or ""):
@@ -616,7 +643,8 @@ class Runner:
                 if role == "dev" and "stage" not in job:
                     config["allowed_paths"] = job["paths"]
                 publisher = publish
-                if role == "dev" and "stage" not in job and self.cfg["auto_merge"]:
+                if (role == "dev" and "stage" not in job and self.cfg["identity_mode"] == "team"
+                        and (self.cfg["auto_merge"] or self.cfg["auto_signoff"])):
                     from functools import partial
                     publisher = partial(publish, developer=self.developer())
                 active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publisher, check))
@@ -741,7 +769,10 @@ def main():
         return
     if args.action == "policy":
         cfg = settings(config)
-        print(json.dumps(dict(mode=cfg["mode"], owner=["requirements", "architecture", "task selection",
+        print(json.dumps(dict(mode=cfg["mode"], identity_mode=cfg["identity_mode"],
+              actor=cfg["actor"], developer=delivery.developer(cfg),
+              signoff=delivery.SIGNERS if cfg["auto_merge"] or cfg["auto_signoff"] else [],
+              owner=["requirements", "architecture", "task selection",
               "sprint closure", "production"], merge={level: delivery.roles(cfg, level) or "owner"
               for level in delivery.LEVELS}, quality=flow.quality.policy(),
               retrospective=flow.quality.retro.mode(), regression_jobs=flow.quality.regression_jobs()), indent=2))

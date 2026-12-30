@@ -1,7 +1,8 @@
 # Local only. Edit this copy in the Git common directory, never a PR's copy.
 mode = "autonomous" # manual | monitor | supervised | autonomous
 repository = "" # owner/name
-actor = "" # authenticated GitHub worker login
+identity_mode = "team" # team | personal (owner-operated, single GitHub login)
+actor = "" # authenticated GitHub supervisor login
 interval_seconds = 120
 timeout_seconds = 900
 max_rejections = 10 # 1-10 rejected revisions per issue, including the first
@@ -12,10 +13,11 @@ max_runs_per_week = 10
 reserve_usd = "2.00" # also configure the shared weekly ledger
 collaboration = false # bounded handoffs for enabled planning and fix jobs
 max_rounds = 2
-# Opt in only with separate developer and non-admin worker identities.
+# Automatic merges always include both Architect and Tech Lead reviews.
+auto_signoff = false # enable both reviews even when merges are manual
 auto_merge = false
 auto_merge_high_risk = false
-developer_actor = ""
+developer_actor = "" # separate developer login for team publishing, blank for personal
 
 auto_triage = false
 auto_plan = false

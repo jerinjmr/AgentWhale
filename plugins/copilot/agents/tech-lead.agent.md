@@ -26,7 +26,7 @@ For dynamic teams, compare task dependencies and Paths against open PRs and acti
 4. **Assign** the highest-priority `ready` issues, within the developer limit. Label each `in-progress` before starting its `dev` agent. Never run two agents on tasks that change the same files.
 5. **Check** each PR. Label the issue `in-review`, then start `reviewer` and `qa` separately. Give them the PR and issue numbers, not your opinion.
 6. **Decide:**
-   - Both pass the same latest commit and `python "<installed AgentWhale plugin>/skills/agentwhale/scripts/gate.py" pr NUMBER` confirms that SHA: label `awaiting-merge` and tell the owner.
+   - Both pass the same latest commit and `python "<installed AgentWhale plugin>/skills/agentwhale/scripts/gate.py" pr NUMBER` confirms that SHA: obtain separate Architect and Tech Lead signoffs on that SHA. Resolve either role’s blockers before marking `awaiting-merge`. Report the risk, approvals and required owner action. A changed commit invalidates prior decisions.
    - CI pending or unavailable: wait or report the blocker without counting a rejection.
    - Reviewer, QA or CI fails: start a `dev` agent with the PR number and the findings. After new commits, both check again.
    - At the configured rejection limit (default 10 per issue): label `needs-human`, summarise the problem and stop work on that issue.
