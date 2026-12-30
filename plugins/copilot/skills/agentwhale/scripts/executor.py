@@ -21,8 +21,8 @@ ROLES = ("pm", "architect", "tech-lead", "dev", "reviewer", "qa", "release")
 PROVIDERS = ("claude", "codex", "grok", "copilot")
 
 
-def invoke(argv, cwd, timeout, *, stdin=None, worker=False):
-    env = os.environ.copy()
+def invoke(argv, cwd, timeout, *, stdin=None, worker=False, env=None):
+    env = (os.environ if env is None else env).copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     if worker:
         for key in list(env):
@@ -63,9 +63,9 @@ def command(provider, model, amount):
     raise ValueError("Unknown provider")
 
 
-def git(path, *args):
+def git(path, *args, env=None):
     return invoke(["git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-                   "-c", "core.hooksPath=" + os.devnull, *args], path, 120).strip()
+                   "-c", "core.hooksPath=" + os.devnull, *args], path, 120, env=env).strip()
 
 
 @contextmanager
@@ -100,7 +100,7 @@ def context(job):
         if pr["head"]["sha"] != job["sha"] or pr["state"] != "open":
             raise ValueError("Stale PR")
         info["pr"] = pr["body"]
-        if job["kind"] == "review":
+        if job["kind"] == "review" or job.get("stage") == "signoff":
             files = gate.pages(f"pulls/{number}/files?per_page=100")
             if len(files) != pr["changed_files"] or any("patch" not in f for f in files):
                 raise ValueError("Incomplete diff, request manual review")
@@ -129,7 +129,7 @@ def request(job, cfg, evidence):
         "triage": "Investigate the bug without changing code. Give reproduction steps, severity and likely cause.",
         "discovery": "Draft discovery questions from available facts. Leave unknowns open.",
         "architecture": "Propose architecture, decisions and a task breakdown for the approved stories.",
-        "planning": "Propose an ordered sprint for approved stories. Identify dependencies and risks.",
+        "planning": "Propose an ordered sprint for approved stories. Identify dependencies, test case IDs and risks.",
         "development": "Implement only the assigned issue, including regression tests.",
         "fix": "Fix the reported defects on the assigned PR and add tests.",
         "review": "Independently review the complete patch against the task and report specific findings.",

@@ -179,7 +179,14 @@ class WorkflowTests(unittest.TestCase):
         self.reports()
         self.assertEqual(self.call("continue")["phase"], "merge")
         self.merged.add(6)
-        self.assertEqual(self.call("continue")["phase"], "complete")
+        result = self.call("continue")
+        self.assertEqual(result["phase"], "complete")
+        self.blocked("release")
+        self.blocked("sprint 5")
+        with patch.object(flow.approval, "identity", return_value="owner"):
+            self.blocked("decide close --owner-confirmed --report stale")
+            closed = self.call("decide close --owner-confirmed --report " + result["report_id"])
+            self.assertTrue(closed["closed"])
         self.s1 = True
         self.blocked("release")
         self.s1 = False

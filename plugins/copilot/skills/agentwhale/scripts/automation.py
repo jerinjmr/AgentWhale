@@ -16,12 +16,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 if __package__:
-    from . import coordinate as flow, executor, budget, team
+    from . import coordinate as flow, executor, budget, team, delivery
 else:
     import coordinate as flow
     import executor
     import budget
     import team
+    import delivery
 
 gate = flow.gate
 HERE = Path(__file__).resolve().parent
@@ -42,12 +43,19 @@ def settings(file):
     defaults = tomllib.loads(TEMPLATE.read_text(encoding="utf8"))
     if "roles" not in cfg and all(type(cfg.get(k)) is int for k in ("max_parallel_workers", "max_parallel_developers")):
         cfg["max_parallel_workers"] = max(cfg["max_parallel_workers"], cfg["max_parallel_developers"])
-    for key in ("roles", "collaboration", "max_rounds"):
+    for key in ("roles", "collaboration", "max_rounds", "auto_merge", "auto_merge_high_risk", "developer_actor"):
         cfg.setdefault(key, defaults[key])
     if set(cfg) != set(defaults) or any(type(cfg[k]) is not type(v) for k, v in defaults.items()):
         raise ValueError("Missing, unknown or mistyped automation settings")
     if cfg["mode"] not in ("manual", "monitor", "supervised", "autonomous"):
         raise ValueError("Unknown automation mode")
+    if cfg["auto_merge_high_risk"] and not cfg["auto_merge"]:
+        raise ValueError("High-risk automation requires explicit auto_merge")
+    if cfg["auto_merge"] and (not re.fullmatch(r"[\w-]+", cfg["developer_actor"])
+            or cfg["developer_actor"].lower() == cfg["actor"].lower()
+            or not cfg["allowed_paths"] or not cfg["auto_review"] or not cfg["auto_test"]
+            or not cfg["publish_pr_work"]):
+        raise ValueError("Automatic merge needs separate identities, paths, review, QA and publication")
     team.configure(cfg)
     cfg["rules_fingerprint"] = flow.rules.summary()["fingerprint"]
     if file != TEMPLATE and cfg["mode"] != "manual" and (not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["repository"])
@@ -100,14 +108,28 @@ def identity(cfg):
     return branch
 
 
-def post(endpoint, **fields):
+def post(endpoint, *, env=None, **fields):
     output = subprocess.check_output(["gh", "api", "--method", "POST",
                                      "repos/{owner}/{repo}/" + endpoint, "--input", "-"],
-                                     input=json.dumps(fields), encoding="utf8", timeout=90)
+                                     input=json.dumps(fields), encoding="utf8", timeout=90, env=env)
     return json.loads(output)
 
 
-def publish(repo, job, summary, check):
+def developer_env(login):
+    if not login:
+        return None
+    token = os.environ.get("GH_AGENTWHALE_DEV_TOKEN")
+    if not token:
+        raise ValueError("Separate developer identity needed for automatic publication")
+    env = dict(os.environ, GH_TOKEN=token)
+    actual = subprocess.check_output(["gh", "api", "user", "--jq", ".login"],
+                                     env=env, encoding="utf8", timeout=30).strip()
+    if actual != login:
+        raise ValueError("Wrong developer account")
+    return env
+
+
+def publish(repo, job, summary, check, developer=None):
     number, sha = job["pr"], job["sha"]
     if job["role"] == "dev":
         # Generated prose must not close unrelated issues on merge.
@@ -120,10 +142,12 @@ def publish(repo, job, summary, check):
                 raise ValueError("Manual fix required for external branches")
         executor.git(repo, "commit", "-m", f"Implement task #{task}")
         check()
-        executor.git(repo, "push", "origin", f"HEAD:refs/heads/{branch}")
+        env = developer_env(developer)
+        helper = ("-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential") if developer else ()
+        executor.git(repo, *helper, "push", "origin", f"HEAD:refs/heads/{branch}", env=env)
         if not number:
             check()
-            post("pulls", title=f"Implement task #{task}", head=branch, base=job["branch"],
+            post("pulls", env=env, title=f"Implement task #{task}", head=branch, base=job["branch"],
                  body=f"Fixes #{task}\n\n{summary}")
     else:
         verdict, details = summary.split("\n", 1)
@@ -176,6 +200,8 @@ class Runner:
           CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY, topic TEXT, message TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS allocations (week TEXT, role TEXT, cost INTEGER);
+          CREATE TABLE IF NOT EXISTS merge_attempts (
+            repo TEXT, pr INTEGER, sha TEXT, decisions TEXT, PRIMARY KEY(repo,pr,sha));
           CREATE TABLE IF NOT EXISTS runs (week TEXT, job INTEGER);
         """)
 
@@ -197,6 +223,8 @@ class Runner:
         if "stage" in extra:
             role = extra.pop("participant")
             flag = "auto_fix" if extra["stage"] in ("route", "diagnose") else "auto_plan"
+            if extra["stage"] == "signoff":
+                flag = "auto_merge"
         else:
             role, flag = JOBS[kind]
         mode = self.cfg["roles"][role]["mode"]
@@ -247,7 +275,7 @@ class Runner:
         return self.db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
 
     def ask(self, s, stage, role, sha, issues, evidence, turn, feedback, pr=None):
-        author = team.STAGES.get(stage, (role,))[0]
+        author = None if stage == "signoff" else team.STAGES.get(stage, (role,))[0]
         assignment = ("Draft or revise using prior feedback." if role == author else
                       "Independently critique the draft. PASS only if supported by evidence.")
         row = self.enqueue(f"{stage}-{role}", sha, issues, pr, participant=role, stage=stage,
@@ -256,13 +284,33 @@ class Runner:
         if row and row["state"] == "done":
             return dict(json.loads(row["result"]), role=role, job=row["id"])
 
+    def developer(self):
+        return self.cfg["developer_actor"] if self.cfg["auto_merge"] else self.cfg["actor"]
+
+    def merge(self, s):
+        def recheck():
+            current = status()
+            if (current["revision"] != s["revision"] or current["paused"]
+                    or settings(self.file) != self.cfg or (self.folder / "stop").exists()
+                    or identity(self.cfg) != self.branch):
+                raise ValueError("Workflow or policy changed before merge")
+            flow.task(s, s["tasks"][0], self.branch, ready=True)
+            proof = flow.quality.evaluate(flow.quality.evidence(self.folder.parent, s["sha"]), s["sha"])
+            proof["regression_jobs"] = flow.quality.regression_jobs()
+            if proof["regression_jobs"]:
+                gate.verify_ci(s["sha"], proof["regression_jobs"])
+            if proof != s["quality"]:
+                raise ValueError("Quality evidence changed before merge")
+
+        return delivery.attempt(self, s, fingerprint(self.cfg), recheck)
+
     def observe(self, s):
         """Reconcile state before dispatch. A GitHub review is never a merge."""
         kind, number = s["phase"], s.get("pr")
         tasks = s.get("tasks", [])
         if kind == "development":
             matches = [p for p in gate.pages("pulls?state=open&per_page=100")
-                       if p["base"]["ref"] == self.branch and p["user"]["login"] == self.cfg["actor"]
+                       if p["base"]["ref"] == self.branch and p["user"]["login"] == self.developer()
                        and re.search(rf"(?im)^Fixes #{tasks[0]}\b", p["body"] or "")]
             if len(matches) > 1:
                 raise ValueError("Multiple matching implementation PRs")
@@ -331,7 +379,7 @@ class Runner:
                 candidates.append((n, paths, body))
             elif n != tasks[0] and len(matches) == 1:
                 pr = matches[0]
-                if (pr["base"]["ref"] == self.branch and pr["user"]["login"] == self.cfg["actor"]
+                if (pr["base"]["ref"] == self.branch and pr["user"]["login"] == self.developer()
                         and not pr["draft"]):
                     sha, number = pr["head"]["sha"], pr["number"]
                     reports = flow.evidence(number, sha)
@@ -404,6 +452,9 @@ class Runner:
         phase = s["phase"]
         if phase in team.STAGES and not self.collaborate(s, head):
             return s
+        if flow.pending_closure(s):
+            self.notify("decision", "Owner sprint closure required. Inspect the report with coordinate.py status")
+            return s
         if (phase in ("planning", "complete") and self.cfg["auto_assign"]
                 and self.cfg["roles"]["tech-lead"]["mode"] in ("autonomous", "supervised")):
             tasks = [str(n) for n in self.cfg["approved_tasks"] if n not in s["done"]]
@@ -451,6 +502,9 @@ class Runner:
                 if name not in s["reports"]:
                     self.enqueue(kind, s["sha"], s["tasks"][:1], s["pr"])
         elif phase == "merge":
+            if self.cfg["auto_merge"]:
+                self.merge(s)
+                return s
             self.notify("decision", f"Owner merge required on PR #{s['pr']} at {s['sha']}")
         elif phase == "escalated":
             self.notify("escalation", f"Owner needed on PR #{s['pr']}")
@@ -545,7 +599,11 @@ class Runner:
                 config["publish_pr_work"] &= policy["allow_publish"]
                 if role == "dev":
                     config["allowed_paths"] = job["paths"]
-                active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publish, check))
+                publisher = publish
+                if role == "dev" and self.cfg["auto_merge"]:
+                    from functools import partial
+                    publisher = partial(publish, developer=self.developer())
+                active[row["id"]] = (job["kind"], pool.submit(executor.execute, job, config, publisher, check))
             for number, (kind, future) in active.items():
                 try:
                     result = future.result()
@@ -644,6 +702,7 @@ def main():
         commands.add_parser(action)
     for action in ("allow", "retry"):
         commands.add_parser(action).add_argument("id", type=flow.positive)
+    commands.add_parser("policy")
     args = parser.parse_args()
     flow.require(Path.cwd() == Path(flow.git("rev-parse", "--show-toplevel")).resolve(),
                  "Run at the Git repository root")
@@ -663,6 +722,13 @@ def main():
         with config.open("x", encoding="utf8") as out:
             out.write(text)
         print(config)
+        return
+    if args.action == "policy":
+        cfg = settings(config)
+        print(json.dumps(dict(mode=cfg["mode"], owner=["requirements", "architecture", "task selection",
+              "sprint closure", "production"], merge={level: delivery.roles(cfg, level) or "owner"
+              for level in delivery.LEVELS}, quality=flow.quality.policy(),
+              regression_jobs=flow.quality.regression_jobs()), indent=2))
         return
     if args.action == "stop":
         stop.touch()

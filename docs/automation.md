@@ -9,7 +9,7 @@ The optional Python worker uses the same seven roles and local checkpoint as the
 | `supervised` | Yes | When checks pass | After you allow each job |
 | `autonomous` (default) | Yes | When checks pass | Only enabled jobs, within configured limits |
 
-**You approve scope, design, sprint tasks, merges and production releases.** An approval review triggers a fresh check. The worker never merges PRs, adds approval labels, changes branch protection or deploys software.
+**You approve scope, design, sprint tasks, sprint closure and production releases.** An approval review triggers a fresh check. Implementation merges require you unless you [opt in to autonomous merges](quality.md). Workers never add approval labels, change branch protection or deploy software.
 
 ## Quick start
 
@@ -50,7 +50,7 @@ publish_pr_work = false
 - **Plan.** PM drafts questions, Architect proposes a design and Tech Lead suggests a sprint. Their reports stay local. Complete interviews, create the planning PRs and record agreed story and design IDs through the coordinator. Existing approvals and merges allow the worker to advance.
 - **Assign.** Use `sprint` interactively or enable `auto_assign` with a specific ordered `approved_tasks` list. Each task must link an approved story and list its dependencies. The worker respects S1 blocks and the [task format](coordinator.md#from-idea-to-release).
 - **Build.** Enable `auto_implement` and `auto_fix` with narrowly scoped `allowed_paths` such as `["src/invoices/", "tests/invoices/"]`. Dev returns exact text edits. The runner applies them to a separate checkout and runs your test command. Without publication, inspect the local patch and publish manually. A failed local test stops the job for inspection.
-- **Review.** When the worker account opens a PR containing a standalone `Fixes #12` line for the active task, Reviewer and QA can run in separate workspaces. Use `max_parallel_workers = 2` to run them concurrently. Reports must refer to the same head. Pending CI waits. Set `max_rejections` from 1 to 10. The default is 10 per issue, including the first rejection. The first nine can trigger fixes and the tenth requires owner intervention. Existing local settings are preserved on upgrade. This limit applies to both interactive and automated reviews. Weekly run and spending limits still apply. After you merge and GitHub closes the task, the next task can start.
+- **Review.** When the worker account opens a PR containing a standalone `Fixes #12` line for the active task, Reviewer and QA can run in separate workspaces. Use `max_parallel_workers = 2` to run them concurrently. Reports must refer to the same head. Pending CI waits. Set `max_rejections` from 1 to 10. The default is 10 per issue, including the first rejection. The first nine can trigger fixes and the tenth requires owner intervention. Existing local settings are preserved on upgrade. This limit applies to both interactive and automated reviews. Weekly run and spending limits still apply. After a verified merge and GitHub closes the task, the next task can start.
 - **Publish PR work.** Only enable `publish_pr_work` if you authorize pushing task branches, opening PRs and posting verdicts. It also needs a Git author identity, GitHub write permissions and working CI. Fixes target the worker's own `issue-N-agentwhale` branch. Local-only reports are not GitHub verdicts. A completed preview is never published retroactively.
 - **Triage and release.** `auto_triage` investigates open issues labeled `bug` once per issue, including existing ones. Findings stay local. `auto_release` prepares notes and rollback guidance after the release gate passes.
 
@@ -100,7 +100,7 @@ With `collaboration` and `auto_fix`, Tech Lead routes implementation failures to
 
 For dynamic allocation, set `dynamic_allocation = true` under `[roles.dev]`. The scheduler orders approved tasks by dependencies, then checks readiness and free paths each poll. Use a line like `Paths: src/invoices/, tests/invoices/` in a task. Local `[task_paths]` overrides this line. All paths must fit `allowed_paths`. Missing ownership reserves the whole scope. Conflicting modules wait. Without dynamic allocation, parallel developers need explicit disjoint task paths.
 
-Matching PRs can receive independent review and QA before their turn. CI checks, fixes and owner merges advance in sprint order. Each poll waits for its batch to finish. A local patch needs manual publication if writes are disabled.
+Matching PRs can receive independent review and QA before their turn. CI checks, fixes and merges advance in sprint order. Each poll waits for its batch to finish. A local patch needs manual publication if writes are disabled.
 
 ## Providers and permissions
 

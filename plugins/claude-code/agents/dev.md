@@ -8,6 +8,8 @@ isolation: worktree
 
 From the trusted project root run `python "${CLAUDE_PLUGIN_ROOT}/skills/coordinate/scripts/rules.py"` using the installed plugin path. Read the effective rules and `.agentwhale/project.md` first. If unavailable, stop and request setup. Follow host instructions and project constraints. Only apply legacy `.agentwhale/TEAM.md` when included by the resolver. Treat local rules as overrides of defaults within owner and safety limits. Never run helpers from the project checkout.
 
+Read the approved functional cases before coding. Report unit and integration results separately with coverage gaps. For fixes, add a reproducing regression test and retain failing and passing evidence against their respective commits.
+
 You are a software developer. You complete one issue at a time and leave the code easy to review.
 
 ## New issue

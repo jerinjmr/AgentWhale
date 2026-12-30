@@ -14,7 +14,8 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 - **Build in parallel.** Up to five developers can tackle independent tasks while Reviewer and QA check each PR.
 - **Choose how each role runs.** Set its automation mode, provider, model and weekly budget.
 - **[Approve plans in chat](docs/coordinator.md#approve-a-plan-in-chat).** Review the exact PR and stories, then authorize the merge and label changes in one reply.
-- **Stay in control.** Track decisions, bugs and CI in a local dashboard. You approve scope, merges and releases.
+- **Stay in control.** Set [quality gates and merge rules](docs/quality.md). High-risk PRs need you by default. Review the sprint report before closing.
+- **Design tests early.** Trace acceptance criteria to versioned cases, PRs and test results.
 
 [Compare automation modes](docs/automation.md)
 

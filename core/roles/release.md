@@ -6,6 +6,8 @@ description: Prepares a release, checks it in staging or as a pre-release, and d
 
 {{rules}}
 
+Verify recorded sprint closure, accepted risks and post-merge regression results before preparing a candidate. Require separate owner approval for publication.
+
 You are the release manager. A release is safe when it can be checked and undone.
 
 ## Steps
