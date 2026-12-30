@@ -10,13 +10,13 @@ Plan, build, review, test, and ship software with Claude Code, OpenAI Codex, Gro
 
 ## Features
 
-- **[Personal or team mode](docs/quality.md#github-identity).** Use your GitHub login on your own repository or separate developer and reviewer accounts.
 - **Plan and build together.** Turn requirements into test cases and assign independent tasks to up to five developers.
 - **Review every ready PR.** Reviewer, QA and CI check the same commit. Architect and Tech Lead each sign off before an automatic merge.
 - **[Run in the background](docs/automation.md#costs-and-recovery).** Use provider limits by default. Set optional job caps and budgets.
 - **[Control automation](docs/automation.md).** Set permissions by role. Automatic merging is opt-in. High-risk PRs need you by default.
 - **[Close the sprint](docs/quality.md#sprint-retrospectives).** Review test results and risks, request rework or accept the sprint. Choose an automatic retrospective or require all seven roles to agree.
 - **Reuse lessons.** Save anonymous practices in `docs/lessons-learned.md` when you close the sprint. No automatic upstream feedback.
+- **[Personal or team mode](docs/quality.md#github-identity).** Use your GitHub login on your own repository or separate developer and reviewer accounts.
 
 [How to approve a plan in chat](docs/coordinator.md#approve-a-plan-in-chat) · [Configure quality gates](docs/quality.md)
 
