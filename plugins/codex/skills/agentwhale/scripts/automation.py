@@ -175,6 +175,13 @@ def publish(repo, job, summary, check, developer=None):
             post(f"pulls/{number}/reviews", event="COMMENT", commit_id=sha,
                  body=f"REVIEW: {word} {sha}\n{details}")
         else:
+            if verdict == "PASS":
+                result = flow.functional(status(), job["issues"][0], sha)
+                verdict = flow.qa.label(result)
+                if verdict == "BLOCKED":
+                    raise ValueError("QA prerequisites outstanding")
+                details += (f"\nImplementation: submitted. Functional: {result['functional']}. "
+                            f"Release blockers: {result['release_blockers']}")
             post(f"issues/{number}/comments", body=f"QA: {verdict} {sha}\n{details}")
 
 
@@ -267,6 +274,17 @@ class Runner:
             if expected is not None and bodies != [expected]:
                 raise ValueError("Task changed during allocation")
             job["scope"] = fingerprint(bodies)
+            if "stage" not in job and kind in ("test", "development", "fix"):
+                state = status()
+                plan = state.get("qa_plan", {}).get(str(issues[0]))
+                if not plan:
+                    raise ValueError("QA plan missing. Request owner replan")
+                job["plan_digest"] = plan["digest"]
+                if kind == "test" and plan["checks"]:
+                    job["verification"] = flow.functional(state, issues[0], sha)
+                    if flow.qa.label(job["verification"]) == "BLOCKED":
+                        self.notify("QA", "Record case evidence: " + str(job["verification"]["merge_blockers"]))
+                        return
         if role == "dev" and "stage" not in job:
             number = issues[0]
             job["paths"] = team.scope(self.cfg, number, bodies[0])
@@ -321,8 +339,7 @@ class Runner:
                     or identity(self.cfg) != self.branch):
                 raise ValueError("Workflow or policy changed before merge")
             flow.task(s, s["tasks"][0], self.branch, ready=True)
-            proof = flow.quality.evaluate(flow.quality.evidence(self.folder.parent, s["sha"]), s["sha"])
-            proof["regression_jobs"] = flow.quality.regression_jobs()
+            proof = flow.proof(s, s["sha"])
             if proof["regression_jobs"]:
                 gate.verify_ci(s["sha"], proof["regression_jobs"])
             if proof != s["quality"]:
@@ -404,7 +421,9 @@ class Runner:
                 continue
             try:
                 flow.task(s, n, self.branch, ready=True)
-            except SystemExit:
+            except SystemExit as exc:
+                if str(exc).startswith("QA:"):
+                    self.notify("QA", safe_error(exc))
                 continue
             if not matches:
                 candidates.append((n, paths, body))
@@ -451,6 +470,14 @@ class Runner:
         elif phase == "planning":
             issues += tasks
             evidence["approved_tasks"] = tasks
+            evidence["outstanding_checks"] = s.get("carry", [])
+            try:
+                evidence["qa_plan"] = flow.refresh_plan(s, tasks, self.branch)
+            except SystemExit as exc:
+                if not str(exc).startswith("QA:"):
+                    raise
+                self.notify("QA", safe_error(exc))
+                return False
         elif phase == "complete":
             if not flow.pending_closure(s):
                 return True
@@ -568,7 +595,11 @@ class Runner:
             if fingerprint([gate.api(f"issues/{n}").get("body") or "" for n in job["issues"]]) != job["scope"]:
                 raise ValueError("Task changed")
             if job["kind"] != "triage" and "stage" not in job:
-                flow.task(s, job["issues"][0], self.branch, ready=True)
+                plan = flow.task(s, job["issues"][0], self.branch, ready=True)
+                if "plan_digest" in job and job["plan_digest"] != plan["digest"]:
+                    raise ValueError("QA plan changed before dispatch")
+                if "verification" in job and flow.functional(s, job["issues"][0], job["sha"]) != job["verification"]:
+                    raise ValueError("QA evidence changed before dispatch")
         if job.get("stage") in ("discovery", "architecture") and job["evidence"].get("pr"):
             evidence = job["evidence"]
             if flow.pull(evidence["pr"], self.branch)["head"]["sha"] != evidence["sha"]:
@@ -741,6 +772,9 @@ font:16px system-ui}h1,h2{color:#7bf2da}pre,details{white-space:pre-wrap;overflo
 padding:1em;background:#123044;border-radius:10px;margin:.4em 0}summary{cursor:pointer}</style>
 <h1>AgentWhale</h1>"""
         esc = html.escape
+        verification = data["workflow"].get("sprint_report", {}).get("verification") or data["workflow"].get("verification")
+        if verification:
+            page += "<h2>Implementation, functional verification and release</h2><pre>" + esc(json.dumps(verification, indent=2)) + "</pre>"
         page += esc(data["updated"]) + f" · {used} worker runs this week<h2>Workflow</h2><pre>" + esc(json.dumps(data["workflow"], indent=2)) + "</pre>"
         data["allocated_usd"] = {r[0]: r[1] / 1_000_000 for r in self.db.execute(
             "SELECT role,sum(cost) FROM allocations WHERE week=? GROUP BY role", (week,))}

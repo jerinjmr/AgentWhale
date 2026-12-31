@@ -93,7 +93,7 @@ class Retrospective(unittest.TestCase):
             quality.policy()
 
     def test_preserve_custom_content_and_refuse_link(self):
-        retro.FILE.parent.mkdir()
+        retro.FILE.parent.mkdir(exist_ok=True)
         retro.FILE.write_text("Keep this guidance\n")
         review = retro.review(dict(evidence=[], defects=[], risks=["risk"]))
         retro.record(review)

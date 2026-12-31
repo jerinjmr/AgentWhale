@@ -9,10 +9,11 @@ from urllib.parse import quote
 from pathlib import Path
 
 if __package__:
-    from . import rules, retro
+    from . import rules, retro, casework
 else:
     import rules
     import retro
+    import casework
 
 SUITES = ("unit", "integration", "functional", "regression", "uat", "security")
 METRICS = ("overall", "changed", "critical")
@@ -222,9 +223,18 @@ def main():
         else:
             cmd.add_argument("--evidence", type=Path, required=True)
             cmd.add_argument("--sha", required=True)
+    sub.add_parser("history")
+    sub.add_parser("record").add_argument("file", type=Path)
     cmd = sub.add_parser("check")
     cmd.add_argument("file", type=Path)
     args = parser.parse_args()
+    if args.action in ("record", "history"):
+        folder = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()).resolve()
+        if args.action == "record":
+            print(casework.record(folder, json.loads(args.file.read_text(encoding="utf8"))))
+        else:
+            print(json.dumps(casework.history(folder), indent=2))
+        return 0
     if args.action == "check":
         sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         result = evaluate(json.loads(args.file.read_text(encoding="utf8")), sha)

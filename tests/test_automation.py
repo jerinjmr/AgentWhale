@@ -335,6 +335,19 @@ weekly_budget_usd = 1''')
             with self.assertRaises(ValueError):
                 auto.team.ordered({4: "Depends on: #5", 5: "Depends on: #4"})
 
+    def test_incomplete_parallel_plan_does_not_dispatch(self):
+        self.plan()
+        self.configure(auto_assign=True, approved_tasks=[4, 5], allowed_paths=["src/"],
+                       auto_implement=True, reference_feature="src/demo")
+        self.policies('[roles.dev]\ndynamic_allocation = true\nmax_instances = 2')
+        path = Path("docs/testing/cases.json")
+        data = json.loads(path.read_text())
+        del data["tasks"]["5"]
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.tick()["phase"], "planning")
+        self.execute.assert_not_called()
+        self.assertIn("QA:", json.dumps(self.runner.dashboard()["notifications"]))
+
     def test_dynamic_skips_conflicts_and_reviews_secondary_pr(self):
         self.plan()
         self.configure(auto_assign=True, approved_tasks=[4, 5, 7], allowed_paths=["src/"],

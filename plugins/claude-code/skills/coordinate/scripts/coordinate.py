@@ -8,6 +8,7 @@ import sys
 import tomllib
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import quote
 
 if __package__:
     from core.templates import gate
@@ -18,6 +19,7 @@ else:
     import rules
     import quality
 
+qa = quality.casework
 HERE = Path(__file__).resolve().parent
 MAX_REJECTIONS = 10
 NEXT = {
@@ -118,7 +120,7 @@ def task(s, number, branch, ready=False):
     body = item.get("body") or ""
     parent = re.search(r"(?im)^Parent story:\s*#(\d+)\s*$", body)
     require(parent and int(parent[1]) in s["stories"], f"Check Parent story: #N on task #{number}")
-    issue(int(parent[1]), "story", "approved")
+    story, _ = issue(int(parent[1]), "story", "approved")
     deps = re.search(r"(?im)^Depends on:[ \t]*(none|#\d+(?:,\s*#\d+)*)\s*$", body)
     require(deps, f"Check Depends on: none or #N, #M on task #{number}")
     if ready:
@@ -126,6 +128,131 @@ def task(s, number, branch, ready=False):
                 f"Task #{number} is not ready")
         for dep in re.findall(r"#(\d+)", deps[1]):
             gate.dependency(dep, branch)
+    plan = qa.plan(number, int(parent[1]), [body, story.get("body")])
+    if ready:
+        require(s.get("qa_plan", {}).get(str(number)) == plan,
+                f"QA: scope for #{number} changed or not approved. Review and run replan")
+    return plan
+
+
+def folder_path():
+    return Path(git("rev-parse", "--git-common-dir")).resolve()
+
+
+def functional(s, number, sha):
+    plan = s.get("qa_plan", {}).get(str(number))
+    require(plan, "QA plan missing. Request owner replan")
+    checks = plan["checks"]
+    rows = qa.assess(checks, sha, qa.history(folder_path()))
+    return qa.verdict(rows)
+
+
+def proof(s, sha):
+    folder = folder_path()
+    data = quality.evaluate(quality.evidence(folder, sha), sha)
+    data["regression_jobs"] = quality.regression_jobs()
+    data["verification"] = functional(s, s["tasks"][0], sha)
+    data["blocked"].extend(data["verification"]["merge_blockers"])
+    return data
+
+
+def refresh_plan(s, tasks, branch):
+    return {str(n): task(s, n, branch) for n in tasks}
+
+
+def live_case(case, plans):
+    number, story = case["task"], case["story"]
+    if (number, story) not in plans:
+        bodies = [gate.api(f"issues/{n}").get("body") for n in (number, story)]
+        plans[number, story] = qa.plan(number, story, [bodies[0] or "", bodies[1]])
+    plan = plans[number, story]
+    current = next((c for c in plan["checks"] if c["key"] == case["key"]), None)
+    require(current, f"QA: restore case {case['id']} and its required environment")
+    require(current["gate"] == case["gate"] and current["deferrable"] == case["deferrable"],
+            "QA: restore the approved gate and deferral policy")
+    return current
+
+
+def release_checks(s, sha, *, candidate=False):
+    pending, plans = {}, {}
+    required = {r["key"]: r["case"] for r in s.get("carry", [])}
+    if candidate:
+        required.update(s.get("release_cases", {}))
+    for previous in required.values():
+        case = live_case(previous, plans)
+        pending[case["key"]] = case
+    attempts = qa.history(folder_path())
+    return qa.assess(pending.values(), sha, attempts)
+
+
+def check_release(s, sha):
+    for row in release_checks(s, sha, candidate=True):
+        case = row["case"]
+        require(row["outcome"]["status"] == "passed",
+                f"Release blocked: {case['id']} needs passing evidence on {sha} for {case['definition']}")
+
+
+def sprint_report(s):
+    report = quality.report(s)
+    previous = {r["key"]: r for r in s.get("carry", [])}
+    rows, plans = {}, {}
+    attempts = qa.history(folder_path())
+    for item in report["evidence"]:
+        for saved in item.get("quality", {}).get("verification", {}).get("cases", []):
+            case = live_case(saved["case"], plans)
+            rows[case["key"]] = qa.assess([case], item["sha"], attempts)[0]
+    if previous:
+        sha = gate.api("branches/" + quote(s["branch"], safe=""))["commit"]["sha"]
+        for row in release_checks(s, sha):
+            rows[row["case"]["key"]] = row
+    risks = [qa.risk(row, s["sprint"], previous.get(key)) for key, row in rows.items()
+             if row["outcome"]["status"] != "passed"]
+    # Bind risk changes to a new report without rewriting the original merge evidence.
+    report["risk_updates"] = []
+    for item in report["evidence"]:
+        recorded = item.get("quality", {}).get("risks", [])
+        latest = quality.evidence(folder_path(), item["sha"]) if item.get("sha") else {}
+        if latest and latest.get("sha") == item.get("sha"):
+            for entry in latest.get("risks", []):
+                if entry not in recorded:
+                    recorded = [*recorded, entry]
+        for risk in recorded:
+            key = approval.digest([item["task"], risk])
+            resolved = latest.get("resolved_risks", {}).get(key) if latest.get("sha") == item.get("sha") else None
+            if qa.filled(resolved):
+                report["risk_updates"].append(dict(key=key, evidence=qa.clean(resolved)))
+                continue
+            if isinstance(risk, dict):
+                details = {k: qa.clean(risk.get(k)) for k in (*qa.FOLLOW, *qa.RISK)}
+                ids = risk.get("cases")
+                eligible = {r["case"]["id"] for r in risks if r.get("waivable") and "case" in r}
+                complete = (isinstance(ids, list) and ids and all(qa.filled(i) and i in eligible for i in ids)
+                            and all(details.values()))
+                risks.append(dict(key=key, cases=ids,
+                                  waivable=bool(complete and risk.get("deferrable") is True), **details))
+            else:
+                risks.append(dict(key=key, reason=qa.clean(risk), waivable=False))
+    report["outstanding"] = risks
+    report["active_qa"] = s.get("active_qa", [])
+    report["unknown_legacy_tasks"] = [item["task"] for item in report["evidence"]
+                                      if "verification" not in item.get("quality", {})]
+    report["verification"] = dict(qa.verdict(list(rows.values())), implementation="merged")
+    if report["unknown_legacy_tasks"]:
+        report["verification"].update(functional="unknown", release="unknown")
+    if risks:
+        report["verification"]["release"] = "blocked"
+    report["retrospective"] = quality.retro.review(report)
+    return report
+
+
+def refreshed(s):
+    current = sprint_report(s)
+    old = s["sprint_report"]
+    if ({k:v for k,v in old.items() if k != "retrospective"} ==
+            {k:v for k,v in current.items() if k != "retrospective"}
+            and old.get("retrospective", {}).get("mode") == current["retrospective"]["mode"]):
+        return old
+    return current
 
 
 def evidence(number, sha):
@@ -140,9 +267,10 @@ def evidence(number, sha):
             if role == "reviewer" and (report["commit_id"] != sha or report["state"] != "COMMENTED"):
                 continue
             line = (report.get("body") or "").partition("\n")[0].strip()
-            match = re.fullmatch(prefix + r": (PASS|FAIL|CHANGES REQUIRED) " + re.escape(sha), line)
+            match = re.fullmatch(prefix + r": (PASS|FAIL|CHANGES REQUIRED|MERGE VERIFIED) " + re.escape(sha), line)
             if match:
-                results[role] = match[1]
+                if match[1] != "MERGE VERIFIED" or role == "qa":
+                    results[role] = "PASS" if match[1] == "MERGE VERIFIED" else match[1]
     return results
 
 
@@ -170,6 +298,10 @@ def verify(s, branch):
     if pr["merged"]:
         require(s["phase"] == "merge" and sha == s["sha"], "Unverified merge. Stop for owner review")
         require(not s.get("quality", {}).get("blocked"), "Quality checks blocked")
+        require(proof(s, sha) == s.get("quality"), "QA evidence changed before merge confirmation")
+        plans = {}
+        for row in s["quality"]["verification"]["cases"]:
+            require(live_case(row["case"], plans) == row["case"], "QA plan changed before merge confirmation")
         jobs = quality.regression_jobs()
         if jobs:
             require(pr.get("merge_commit_sha"), "Missing merge commit")
@@ -181,10 +313,11 @@ def verify(s, branch):
                                                  url=url, attempts=s["attempts"],
                                                  merge_commit=pr.get("merge_commit_sha"), regression_jobs=jobs))
         s["done"].append(s["tasks"].pop(0))
+        s.pop("verification", None)
         s.update(phase="assignment" if s["tasks"] else "complete", attempts=0,
                  pr=None, sha=None, reports={})
         if not s["tasks"]:
-            s["sprint_report"] = quality.report(s)
+            s["sprint_report"] = sprint_report(s)
         return
     require(not pr["draft"], "Wait for a non-draft PR")
     task(s, s["tasks"][0], branch, ready=True)
@@ -195,7 +328,17 @@ def verify(s, branch):
         return
     s["reports"] = evidence(number, sha)
     s["phase"] = "verification"
-    if any(value != "PASS" for value in s["reports"].values()):
+    s["verification"] = functional(s, s["tasks"][0], sha)
+    gaps = s["verification"]["merge_blockers"]
+    failed = any(r["case"]["gate"] == "merge" and r["outcome"]["status"] == "failed"
+                 for r in s["verification"]["cases"])
+    if failed:
+        s["reports"]["qa"] = "FAIL"
+        reject(s)
+    elif gaps and s["reports"].get("reviewer", "PASS") == "PASS":
+        s["waiting"] = "QA prerequisites outstanding: " + ", ".join(gaps)
+        s["reports"].pop("qa", None)
+    elif any(value != "PASS" for value in s["reports"].values()):
         reject(s)
     elif len(s["reports"]) == 2:
         try:
@@ -210,9 +353,7 @@ def verify(s, branch):
             s["waiting"] = str(exc)
         else:
             require(verified == sha, "Changed head. Continue for new reviews")
-            folder = Path(git("rev-parse", "--git-common-dir")).resolve()
-            s["quality"] = quality.evaluate(quality.evidence(folder, sha), sha)
-            s["quality"]["regression_jobs"] = jobs
+            s["quality"] = proof(s, sha)
             if s["quality"]["blocked"]:
                 s["waiting"] = "Missing or failed required checks: " + ", ".join(s["quality"]["blocked"])
             else:
@@ -227,25 +368,40 @@ def decide(s, args):
     require(pending_closure(s), "No sprint awaiting closure")
     report = s["sprint_report"]
     require(args.owner_confirmed and args.report == approval.digest(report), "Review the current sprint report")
+    require(args.outcome == "rework" or refreshed(s) == report, "Evidence changed. Refresh with continue")
+    risks = report.get("outstanding", [])
+    if not risks:
+        require(not args.risk, "No outstanding risk IDs")
+    if args.outcome != "accept-risks":
+        require(not args.risk, "Risk IDs only apply to accept-risks")
+    if risks and args.outcome != "rework":
+        require(args.outcome == "accept-risks" and all(r["waivable"] for r in risks),
+                "Resolve mandatory risks or explicitly accept all deferrable risks")
+        require(sorted(args.risk) == sorted(r["key"] for r in risks), "Name each outstanding risk exactly once")
     review = report.get("retrospective")
     require(review and review["mode"] == quality.retro.mode(), "Refresh the sprint report with continue")
     require(args.outcome == "rework" or review["status"] != "pending", "Team retrospective required")
     owner = approval.identity(gate, s["repo"], s["branch"])
-    require(args.outcome == "close" or args.note.strip(), "Describe the risks or requested work")
+    require(args.outcome == "close" or qa.clean(args.note), "Describe the risks or requested work")
     require(bool(args.tasks) == (args.outcome == "rework"), "Rework requires follow-up task IDs")
-    decision = dict(owner=owner, outcome=args.outcome, report=args.report, note=args.note,
-                    sprint=s["sprint"], tasks=args.tasks)
+    decision = dict(owner=owner, outcome=args.outcome, report=args.report, note=qa.clean(args.note),
+                    sprint=s["sprint"], tasks=args.tasks, revision=s["revision"],
+                    outstanding=risks, accepted=args.risk if args.outcome == "accept-risks" else [])
     if args.outcome == "rework":
         require(len(set(args.tasks)) == len(args.tasks) and not set(args.tasks).intersection(s["done"]),
                 "Select distinct outstanding tasks")
-        for number in args.tasks:
-            task(s, number, s["branch"])
+        s.setdefault("qa_plan", {}).update(refresh_plan(s, args.tasks, s["branch"]))
         s["planned"].extend(args.tasks)
         s.update(phase="assignment", tasks=args.tasks)
         s.pop("sprint_report")
     else:
         quality.retro.record(review)
         decision["retrospective"] = review
+        s["carry"] = [risk for risk in risks if "case" in risk]
+        for row in report["verification"]["cases"]:
+            case = row["case"]
+            if case["gate"] == "release":
+                s.setdefault("release_cases", {})[case["key"]] = case
         s["closed"] = True
     s.setdefault("decisions", []).append(decision)
 
@@ -272,10 +428,21 @@ def advance(s, args):
         require(delivered[-len(args.tasks):] == args.tasks and len(set(args.tasks)) == len(args.tasks)
                 and s["done"][-len(args.tasks):] == args.tasks, "Specify the verified final sprint in delivery order")
         s.update(sprint_offset=len(delivered) - len(args.tasks), planned=args.tasks, closed=False)
-        s["sprint_report"] = quality.report(s)
+        s["sprint_report"] = sprint_report(s)
         return
     if action == "decide":
         decide(s, args)
+        return
+    if action == "retire-case":
+        require(s.get("closed") and phase == "complete" and args.note.strip(),
+                "Retire changed scope only between sprints with a rationale")
+        match = next((r for r in s.get("carry", []) if r["key"] == args.key), None)
+        require(match and match["waivable"], "Only an accepted, deferrable case may leave scope")
+        owner = approval.identity(gate, repo, branch)
+        s.setdefault("decisions", []).append(dict(owner=owner, outcome="retire-case", revision=s["revision"],
+                                                  removed=match, note=qa.clean(args.note)))
+        s["carry"].remove(match)
+        s.get("release_cases", {}).pop(args.key, None)
         return
     if action in ("sprint", "release"):
         require(not pending_closure(s), "Owner sprint closure required")
@@ -293,12 +460,22 @@ def advance(s, args):
     elif action == "sprint":
         require(phase in ("planning", "complete"), "Complete planning or the active sprint first")
         require(len(set(args.tasks)) == len(args.tasks), "Duplicate task")
-        for n in args.tasks:
-            task(s, n, branch, ready=False)
+        s["qa_plan"] = refresh_plan(s, args.tasks, branch)
+        plans = {}
+        s["active_qa"] = [dict(r, case=live_case(r["case"], plans)) for r in s.get("carry", [])]
         require(not set(args.tasks).intersection(s["done"]), "Already completed task")
+        s.pop("verification", None)
         s.pop("sprint_report", None)
         s.update(phase="development", tasks=args.tasks, sprint=s["sprint"] + 1,
                  planned=list(args.tasks), sprint_offset=len(s.get("verified", [])), closed=False)
+    elif action == "replan":
+        require(phase not in ("fix", "escalated") and s["tasks"] and args.owner_confirmed, "Confirm revised QA scope for active work")
+        owner = approval.identity(gate, repo, branch)
+        s.setdefault("qa_plan", {}).update(refresh_plan(s, s["tasks"], branch))
+        s.setdefault("replans", []).append(dict(owner=owner, revision=s["revision"], digest=approval.digest(s["qa_plan"])))
+        if s.get("pr"):
+            s.update(phase="verification", reports={})
+        return
     elif action == "implementation":
         if phase in ("verification", "fix", "merge"):
             previous = gate.api(f"pulls/{s['pr']}")
@@ -312,6 +489,7 @@ def advance(s, args):
     elif action == "release":
         require(phase in ("complete", "release"), "Complete the sprint before release preparation")
         sha = gate.gate("release", None, Path(".agentwhale/checks.json"))
+        check_release(s, sha)
         s.update(phase="release", candidate=sha)
     elif action == "continue":
         if phase == "requirements":
@@ -325,6 +503,7 @@ def advance(s, args):
         elif phase in ("verification", "fix", "merge", "escalated"):
             verify(s, branch)
         elif phase == "release":
+            check_release(s, s["candidate"])
             require(gate.gate("release", None, Path(".agentwhale/checks.json")) == s["candidate"],
                     "Candidate changed. Run release again and request fresh approval")
     if s["phase"] == "development" or phase == "assignment":
@@ -347,12 +526,26 @@ def arguments(argv):
     start.add_argument("--check", action="append")
     start.add_argument("--new", action="store_true", help="Begin a new cycle after a completed sprint")
     commands.add_parser("status")
+    proposal = commands.add_parser("plan-check")
+    proposal.add_argument("tasks", type=positive, nargs="+")
+    verdict = commands.add_parser("verdict")
+    verdict.add_argument("task", type=positive)
+    verdict.add_argument("sha")
     commands.add_parser("rules")
     commands.add_parser("pause")
     cmd = commands.add_parser("retro", help="Backfill the last completed legacy sprint")
     cmd.add_argument("--at", type=positive, required=True)
     cmd.add_argument("tasks", type=positive, nargs="+")
+    cmd = commands.add_parser("retire-case")
+    cmd.add_argument("key")
+    cmd.add_argument("--at", type=positive, required=True)
+    cmd.add_argument("--owner-confirmed", action="store_true", required=True)
+    cmd.add_argument("--note", required=True)
+    cmd = commands.add_parser("replan")
+    cmd.add_argument("--at", type=positive, required=True)
+    cmd.add_argument("--owner-confirmed", action="store_true", required=True)
     cmd = commands.add_parser("decide")
+    cmd.add_argument("--risk", action="append", default=[])
     cmd.add_argument("--at", type=positive, required=True)
     cmd.add_argument("--report", required=True)
     cmd.add_argument("--owner-confirmed", action="store_true", required=True)
@@ -391,7 +584,7 @@ def run(args, *, retro_votes=None):
     if not db.exists() and args.action != "start":
         require(args.action == "status", "Run start first")
         return {"phase": "unstarted", "next": "Run start"}
-    mode = {"start": "rwc", "status": "ro"}.get(args.action, "rw")
+    mode = {"start": "rwc", "status": "ro", "plan-check": "ro", "verdict": "ro"}.get(args.action, "rw")
     with closing(sqlite3.connect(db.as_uri() + "?mode=" + mode, uri=True)) as conn, conn:
         if args.action == "start":
             conn.execute("CREATE TABLE IF NOT EXISTS workflow (id INTEGER PRIMARY KEY, data TEXT)")
@@ -409,23 +602,31 @@ def run(args, *, retro_votes=None):
                 conn.execute("CREATE TABLE IF NOT EXISTS cycles (revision INTEGER PRIMARY KEY, data TEXT)")
                 conn.execute("INSERT INTO cycles VALUES (?,?)", (revision, row[0]))
             initialize(args.check)
-            s = dict(cycle=revision + 1, phase="discovery", paused=False, tasks=[], done=[], sprint=0,
+            s = dict(carry=s.get("carry", []), release_cases=s.get("release_cases", {}),
+                     cycle=revision + 1, phase="discovery", paused=False, tasks=[], done=[], sprint=0,
                      attempts=0, reports={}, sha=None, pr=None)
         elif not s:
             require(args.action == "status", "Run start first")
             return {"phase": "unstarted", "next": "Run start"}
+        elif args.action == "plan-check":
+            return dict(proposed=refresh_plan(s, args.tasks, s["branch"]), carry=s.get("carry", []))
+        elif args.action == "verdict":
+            require(args.task in s["tasks"] and re.fullmatch("[0-9a-f]{40}", args.sha), "Expected active task and full SHA")
+            task(s, args.task, s["branch"], ready=True)
+            result = functional(s, args.task, args.sha)
+            return dict(result, verdict=qa.label(result), sha=args.sha)
         elif interactive:
             require(args.action == "approvals" or args.at == revision, "Stale revision. Refresh status")
             return approval.command(sys.modules[__name__], db, s, args)
         elif args.action != "status":
             require(args.action == "pause" or args.at == revision, "Stale revision. Refresh status")
-            if args.action == "decide":
+            if args.action in ("decide", "retire-case", "replan"):
                 conn.execute("BEGIN IMMEDIATE")
                 require(conn.execute("SELECT data FROM workflow WHERE id=1").fetchone() == row,
                         "State changed. Refresh status")
             advance(s, args)
             if args.action == "continue" and pending_closure(s):
-                report = s["sprint_report"]
+                report = s["sprint_report"] = refreshed(s)
                 if retro_votes is not None or report.get("retrospective", {}).get("mode") != quality.retro.mode():
                     report["retrospective"] = quality.retro.review(report, retro_votes)
         if args.action != "status" and (not row or s != json.loads(row[0])):
@@ -436,6 +637,8 @@ def run(args, *, retro_votes=None):
                 require(changed.rowcount == 1, "State changed. Refresh status")
             else:
                 conn.execute("INSERT INTO workflow VALUES (1, ?)", (json.dumps(s),))
+    if s["phase"] in ("planning", "complete"):
+        s["planning_preview"] = s.get("carry", [])
     role, instruction = NEXT[s["phase"]]
     if s["paused"]:
         role, instruction = None, "Paused. Resume only at the owner's request."
@@ -450,7 +653,8 @@ def run(args, *, retro_votes=None):
             instruction = "Present the report. Closing saves the listed practices to docs/lessons-learned.md."
         s["report_id"] = approval.digest(s["sprint_report"])
     elif s.get("waiting"):
-        role, instruction = None, str(s["waiting"])
+        role = "qa" if s["waiting"].startswith("QA") else None
+        instruction = str(s["waiting"])
     elif s["phase"] == "verification":
         role = " + ".join(r for r in ("reviewer", "qa") if r not in s["reports"])
     try:

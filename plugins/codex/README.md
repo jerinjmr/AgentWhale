@@ -13,3 +13,5 @@ New worker settings default to autonomous with all jobs off. Ask for `$agentwhal
 [Guide](https://github.com/jerinjmr/AgentWhale#install) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Terms](TERMS.md) · [License](LICENSE)
 
 [Upgrade without changing project files](https://github.com/jerinjmr/AgentWhale/blob/main/docs/operations.md#upgrades)
+
+Before assigning work, [upgrade the QA plan](https://github.com/jerinjmr/AgentWhale/blob/main/docs/quality.md#functional-checkpoints). Record each case against the exact commit and required environment. Only the owner can accept a deferral at sprint closure. Release checks remain mandatory.
