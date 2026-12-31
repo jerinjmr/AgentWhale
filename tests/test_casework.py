@@ -229,3 +229,17 @@ class CaseWorkflow(unittest.TestCase):
         self.assertEqual((s["phase"], s["reports"]["qa"], s["attempts"]), ("fix", "FAIL", 1))
         self.assertEqual(len(s["active_qa"]), 1)
         self.assertFalse(s["active_qa"][0]["waivable"])
+
+    def test_blocked_plan_can_be_inspected_without_authorizing_work(self):
+        self.tasks.append("blocked")
+        self.assertIn("4", self.call("plan-check 4")["proposed"])
+        self.blocked("sprint 4")
+        self.tasks.remove("blocked")
+        self.start()
+        self.tasks.append("blocked")
+        with patch.object(flow.approval, "identity", return_value="owner"):
+            state = self.call("replan --owner-confirmed")
+        self.assertEqual(state["tasks"], [4])
+        self.blocked("continue")
+        self.blocked("implementation 6")
+        self.blocked("verdict 4 " + self.sha)

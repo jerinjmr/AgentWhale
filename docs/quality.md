@@ -138,7 +138,7 @@ Record outcomes from a trusted test harness or the human tester before automated
 
 ### Migrating an active sprint
 
-Replanning preserves rejected PRs, escalation and retry counts. To import missing release checks from a completed earlier sprint, add a reviewed `prior_checks` array to the plan. Each entry needs a case id, numeric task, story and source_sprint, plus reason, owner, action, target, prerequisites, consequence, mitigation and follow_up. Use `replan --at R --owner-confirmed --import-carry`. This records the owner and deduplicates outstanding checks. It never grants risk acceptance, executes a test, reopens implementation work or creates issues.
+Plan preview and owner migration can inspect a blocked task. Assignment and PR verification still require an unblocked task. Replanning preserves rejected PRs, escalation and retry counts. To import missing release checks from a completed earlier sprint, add a reviewed `prior_checks` array to the plan. Each entry needs a case id, numeric task, story and source_sprint, plus reason, owner, action, target, prerequisites, consequence, mitigation and follow_up. Use `replan --at R --owner-confirmed --import-carry`. This records the owner and deduplicates outstanding checks. It never grants risk acceptance, executes a test, reopens implementation work or creates issues.
 
 ### Carryover and risk decisions
 
