@@ -2,7 +2,7 @@
 
 All seven roles share the same policy in Claude Code, Codex, Cursor with Grok Build and GitHub Copilot. [Initialize automation](automation.md#quick-start) from a trusted installation. Run the commands below at the project root with `AW` pointing to its scripts directory.
 
-Upgrading preserves existing settings. Automatic merges start **off**, including in autonomous mode. No quality file is required. Finish active reviews before changing policy and check `python "$AW/automation.py" policy` after changes.
+Upgrading preserves existing settings. Automatic merges start **off**, including in autonomous mode. The suite policy file is optional. The [case plan](#functional-checkpoints) is required before assignment. Finish active reviews before changing policy and check `python "$AW/automation.py" policy` after changes.
 
 ## GitHub identity
 
@@ -81,6 +81,71 @@ Review and commit the plan and case files in `docs/testing` or set `--directory`
 
 Regression selection returns case IDs. Map them to your trusted CI runner. Unknown changes or missing mappings select the entire regression pool. Always run the full suite after merging. For example, this repo [runs tests on PRs and pushes](../.github/workflows/test.yml). For bug fixes keep the reproducing test and link the failing and passing runs.
 
+## Functional checkpoints
+
+The same commands apply to Claude Code, Codex, Cursor and Copilot. Use the trusted installed scripts directory for `AW`. Keep a single coordinator checkout. QA and PM review criteria against the approved story before committing `docs/testing/cases.json`. The coordinator validates these declared requirements. It cannot infer missing requirements from prose.
+
+```json
+{
+  "scope": "Session handling",
+  "criteria": ["AC1"],
+  "tasks": {
+    "12": {"criteria": ["AC1"]},
+    "14": {"nonfunctional": "Format the developer guide only"}
+  },
+  "cases": [{
+    "id": "LOGIN-1", "story": 2, "task": 12, "criterion": "AC1",
+    "preconditions": "Signed out with a synthetic account",
+    "steps": ["Open sign in", "Complete a live provider login"],
+    "expected": "The account home opens", "priority": "P0", "regression": true,
+    "environment": {"auth": "live", "database": "local", "device": "physical"},
+    "gate": "release", "deferrable": true
+  }]
+}
+```
+
+Every criterion needs a task mapping. Every assigned functional task needs its own cases and a nonempty `docs/testing/functional/ID.md` per case. Use stable unique IDs and distinct IDs for scenarios requiring different environments. A task with an explicit nonfunctional rationale cannot also declare cases. The default gate is merge. Only an explicitly deferrable release case allows risk acceptance. Keep environment values short, lowercase and synthetic, for example `live`, `local`, `mock`, `physical` or `emulated`. All required dimensions must match.
+
+### Upgrade and plan
+
+1. Backfill the tasks and environments in your existing case plan. Keep your edited Markdown. Run `python "$AW/quality.py" design docs/testing/cases.json --write` to create missing documents only.
+2. Run `python "$AW/coordinate.py" plan-check 12 14` at planning. Review task scope and carried checks with the owner. The command only previews. The sprint command uses the approved tasks. Neither preview nor carryover authorizes new implementation or external writes.
+3. If an active sprint predates case checks, or if task or story bodies, case definitions or case documents change, review the new plan. Have the owner run `python "$AW/coordinate.py" replan --at R --owner-confirmed` for outstanding tasks. Review affected cases again. Legacy totals and comments do not become per-case passes.
+4. Read the case `definition` from coordinator status under `qa_plan`. Test the PR head. In a private file outside the checkout replace the placeholders below with the full commit and definition digests.
+
+```json
+{
+  "id": "LOGIN-1", "sha": "40_HEX_CHARACTERS", "definition": "64_HEX_CHARACTERS",
+  "status": "blocked", "method": "manual",
+  "environment": {"auth": "live", "database": "local", "device": "physical"},
+  "reason": "No device available", "owner": "QA", "action": "Repeat on Android",
+  "target": "Sprint 3", "prerequisites": "Test phone", "follow_up": "#81",
+  "consequence": "Device login unverified", "mitigation": "Hold release"
+}
+```
+
+```sh
+python "$AW/quality.py" record /private/attempt.json
+python "$AW/quality.py" history
+python "$AW/coordinate.py" verdict 12 FULL_PR_SHA
+```
+
+Use `manual` or `automated`. Passed and failed attempts require `actual` and `evidence`. Blocked means a prerequisite was unavailable, skipped means a deliberate omission and not executed means no attempt. All three require reason, owner, action and target. Include prerequisites, consequence and mitigation for deferral. Record the services actually used. A mock result cannot satisfy a live requirement. For a blocked check describe the intended environment and do not claim execution.
+
+The recorder rejects incomplete input, stores only selected fields, and redacts common credential and email patterns. Use synthetic data and evidence references only. Never supply secrets or personal data. The append-only attempt history is in the Git common directory under `agentwhale/attempts.sqlite`. The latest matching observation counts once. Missing, stale and environment-mismatched results stay visible. Restrict access to that directory. Workers and dashboards may display evidence summaries.
+
+Record outcomes from a trusted test harness or the human tester before automated QA signs off. A worker cannot infer individual results from a green job. A missing prerequisite pauses verification without a developer rejection. The verdict command reports the functional gate only. Reviewer, CI and configured suite checks still apply. Use `QA: MERGE VERIFIED SHA` when only release checks remain, and reserve `QA: PASS SHA` for full verification.
+
+### Migrating an active sprint
+
+Replanning preserves rejected PRs, escalation and retry counts. To import missing release checks from a completed earlier sprint, add a reviewed `prior_checks` array to the plan. Each entry needs a case id, numeric task, story and source_sprint, plus reason, owner, action, target, prerequisites, consequence, mitigation and follow_up. Use `replan --at R --owner-confirmed --import-carry`. This records the owner and deduplicates outstanding checks. It never grants risk acceptance, executes a test, reopens implementation work or creates issues.
+
+### Carryover and risk decisions
+
+Review `sprint_report.outstanding` and the separate implementation, functional and release fields. Run continue after evidence changes to refresh the report and retrospective. Each accepted release risk requires an explicit key and rationale. Incomplete records, failures and merge blockers cannot be waived. Legacy free-text risks are non-waivable. To document a resolved narrative risk add `resolved_risks` mapping its key to a verification reference in the original SHA evidence file. This cannot clear a case failure.
+
+Check `planning_preview` and `active_qa` for follow-ups. The same case and required environment carry forward once, with the original sprint and any linked follow-up. Use the current default branch SHA and updated case definition for a rerun. Release preparation rechecks all release cases on the candidate SHA, including cases that passed on a PR. Owner risk acceptance never clears these checks. For a genuinely removed requirement between sprints the owner can use `python "$AW/coordinate.py" retire-case KEY --at R --owner-confirmed --note "Scope removed by decision 32"`. This records the removed case and rationale. It does not mark a test as passed.
+
 ## Require evidence
 
 Optional `.agentwhale/quality.toml` example with illustrative thresholds. Use actual GitHub Actions job names that run on both the PR head and the merge commit.
@@ -150,8 +215,8 @@ Ask for coordinator status. Inspect the report, per-PR commits, coverage, risks 
 
 ```sh
 python "$AW/coordinate.py" decide close --at R --report ID --owner-confirmed
-python "$AW/coordinate.py" decide accept-risks --note "Device checks deferred" --at R --report ID --owner-confirmed
+python "$AW/coordinate.py" decide accept-risks --risk KEY --note "Device checks deferred until test phone arrives" --at R --report ID --owner-confirmed
 python "$AW/coordinate.py" decide rework 51 52 --note "Add device checks" --at R --report ID --owner-confirmed
 ```
 
-Choose one outcome. Rework needs outstanding task IDs. Closure permits planning the next sprint or preparing a release. Publishing remains a separate owner decision.
+Repeat `--risk KEY` once per outstanding key. Choose one outcome. Rework needs outstanding task IDs. Closure permits planning the next sprint or preparing a release. Publishing remains a separate owner decision.

@@ -97,6 +97,10 @@ class WorkflowTests(unittest.TestCase):
                             {"login": "worker"} if a == ("api", "user") else
                             {"nameWithOwner": self.repo, "defaultBranchRef": {"name": "main"}}))
         self.dependency = stack.enter_context(patch.object(gate, "dependency", return_value="pr/6"))
+        Path("docs/testing").mkdir(parents=True, exist_ok=True)
+        Path("docs/testing/cases.json").write_text(json.dumps({
+            "tasks": {str(i): {"nonfunctional": "Fixture for coordinator transitions"} for i in (4, 5, 7)}
+        }))
         self.call("start --check test")
 
     def api(self, path):
@@ -134,7 +138,7 @@ class WorkflowTests(unittest.TestCase):
 
     def call(self, cmd):
         parts = cmd.split()
-        if parts[0] not in ("start", "pause", "status"):
+        if parts[0] not in ("start", "pause", "status", "plan-check", "verdict"):
             parts.extend(["--at", str(self.call("status")["revision"])])
         return flow.run(flow.arguments(parts))
 
