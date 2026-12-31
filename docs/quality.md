@@ -136,6 +136,10 @@ The recorder rejects incomplete input, stores only selected fields, and redacts 
 
 Record outcomes from a trusted test harness or the human tester before automated QA signs off. A worker cannot infer individual results from a green job. A missing prerequisite pauses verification without a developer rejection. The verdict command reports the functional gate only. Reviewer, CI and configured suite checks still apply. Use `QA: MERGE VERIFIED SHA` when only release checks remain, and reserve `QA: PASS SHA` for full verification.
 
+### Migrating an active sprint
+
+Replanning preserves rejected PRs, escalation and retry counts. To import missing release checks from a completed earlier sprint, add a reviewed `prior_checks` array to the plan. Each entry needs a case id, numeric task, story and source_sprint, plus reason, owner, action, target, prerequisites, consequence, mitigation and follow_up. Use `replan --at R --owner-confirmed --import-carry`. This records the owner and deduplicates outstanding checks. It never grants risk acceptance, executes a test, reopens implementation work or creates issues.
+
 ### Carryover and risk decisions
 
 Review `sprint_report.outstanding` and the separate implementation, functional and release fields. Run continue after evidence changes to refresh the report and retrospective. Each accepted release risk requires an explicit key and rationale. Incomplete records, failures and merge blockers cannot be waived. Legacy free-text risks are non-waivable. To document a resolved narrative risk add `resolved_risks` mapping its key to a verification reference in the original SHA evidence file. This cannot clear a case failure.

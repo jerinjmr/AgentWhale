@@ -469,11 +469,38 @@ def advance(s, args):
         s.update(phase="development", tasks=args.tasks, sprint=s["sprint"] + 1,
                  planned=list(args.tasks), sprint_offset=len(s.get("verified", [])), closed=False)
     elif action == "replan":
-        require(phase not in ("fix", "escalated") and s["tasks"] and args.owner_confirmed, "Confirm revised QA scope for active work")
+        require(s["tasks"] and args.owner_confirmed, "Confirm revised QA scope for active work")
         owner = approval.identity(gate, repo, branch)
         s.setdefault("qa_plan", {}).update(refresh_plan(s, s["tasks"], branch))
-        s.setdefault("replans", []).append(dict(owner=owner, revision=s["revision"], digest=approval.digest(s["qa_plan"])))
-        if s.get("pr"):
+        imported = []
+        if args.import_carry:
+            # Backfill only completed work. This grants no waiver and schedules no code.
+            entries = json.loads(rules.optional(qa.PLAN.absolute())).get("prior_checks", [])
+            require(entries, "Define prior_checks in the reviewed case plan first")
+            existing = {r["key"] for r in s.get("carry", [])}
+            plans = {}
+            for entry in entries:
+                number, story = entry["task"], entry["story"]
+                require(number in s["done"] and story in s["stories"]
+                        and 0 < entry["source_sprint"] < s["sprint"], "Expected a completed earlier task")
+                if number not in plans:
+                    bodies = [gate.api(f"issues/{n}").get("body") for n in (number, story)]
+                    plans[number] = qa.plan(number, story, [bodies[0] or "", bodies[1]])
+                case = next((c for c in plans[number]["checks"] if c["id"] == entry["id"]), None)
+                require(case and case["gate"] == "release" and story == case["story"],
+                        "Only known release checks can be imported")
+                if case["key"] in existing:
+                    continue
+                details = {key: qa.clean(entry.get(key)) for key in (*qa.FOLLOW, *qa.RISK, "follow_up")}
+                require(all(details.values()), "Supply reason, prerequisites, owner, target and risk details")
+                s.setdefault("carry", []).append(dict(case=case, key=case["key"], status="missing",
+                                                    source_sprint=entry["source_sprint"], waivable=False, **details))
+                existing.add(case["key"])
+                imported.append(case["key"])
+            s["active_qa"] = list(s["carry"])
+        s.setdefault("replans", []).append(dict(owner=owner, revision=s["revision"], imported=imported,
+                                                digest=approval.digest(s["qa_plan"])))
+        if s.get("pr") and phase not in ("fix", "escalated"):
             s.update(phase="verification", reports={})
         return
     elif action == "implementation":
@@ -542,6 +569,7 @@ def arguments(argv):
     cmd.add_argument("--owner-confirmed", action="store_true", required=True)
     cmd.add_argument("--note", required=True)
     cmd = commands.add_parser("replan")
+    cmd.add_argument("--import-carry", action="store_true")
     cmd.add_argument("--at", type=positive, required=True)
     cmd.add_argument("--owner-confirmed", action="store_true", required=True)
     cmd = commands.add_parser("decide")

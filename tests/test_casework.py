@@ -209,3 +209,23 @@ class CaseWorkflow(unittest.TestCase):
         self.assertEqual(self.call("release")["candidate"], self.branch_sha)
         qa.record(self.folder, dict(self.row, sha=self.branch_sha, status="failed"))
         self.blocked("continue")
+
+    def test_migrate_rejected_pr_and_import_prior_release_check_once(self):
+        self.data["tasks"]["4"] = {"nonfunctional": "fixture"}
+        self.data["tasks"]["5"] = {"criteria": ["sign in"]}
+        self.case.update(task=5, gate="release", deferrable=True)
+        self.data["prior_checks"] = [dict(task=5, story=2, id="LOGIN", source_sprint=1,
+            reason="not run", owner="QA", action="test", target="review", prerequisites="device",
+            mitigation="hold", consequence="unknown", follow_up="#8")]
+        self.save()
+        self.call("sprint 4")
+        self.reports("FAIL")
+        s = self.call("implementation 6")
+        s.update(sprint=2, done=[5])
+        args = flow.arguments(["replan", "--owner-confirmed", "--import-carry", "--at", str(s["revision"])])
+        with patch.object(flow.approval, "identity", return_value="owner"):
+            flow.advance(s, args)
+            flow.advance(s, args)
+        self.assertEqual((s["phase"], s["reports"]["qa"], s["attempts"]), ("fix", "FAIL", 1))
+        self.assertEqual(len(s["active_qa"]), 1)
+        self.assertFalse(s["active_qa"][0]["waivable"])
