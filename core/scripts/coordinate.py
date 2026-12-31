@@ -91,12 +91,12 @@ def repository():
     return repo["nameWithOwner"], repo["defaultBranchRef"]["name"]
 
 
-def issue(number, *labels):
+def issue(number, *labels, inspect_blocked=False):
     item = gate.api(f"issues/{number}")
     names = {label["name"] for label in item["labels"]}
     require("pull_request" not in item and item["state"] == "open" and set(labels) <= names,
             f"Expected open issue #{number} with labels {labels}")
-    require(not names.intersection({"blocked", "needs-human"}), f"Blocked issue #{number}")
+    require(inspect_blocked or not names.intersection({"blocked", "needs-human"}), f"Blocked issue #{number}")
     return item, names
 
 
@@ -115,8 +115,8 @@ def plan_pr(number, branch, filename):
     return pr["merged"]
 
 
-def task(s, number, branch, ready=False):
-    item, labels = issue(number, "task")
+def task(s, number, branch, ready=False, *, inspect_blocked=False):
+    item, labels = issue(number, "task", inspect_blocked=inspect_blocked and not ready)
     body = item.get("body") or ""
     parent = re.search(r"(?im)^Parent story:\s*#(\d+)\s*$", body)
     require(parent and int(parent[1]) in s["stories"], f"Check Parent story: #N on task #{number}")
@@ -156,8 +156,8 @@ def proof(s, sha):
     return data
 
 
-def refresh_plan(s, tasks, branch):
-    return {str(n): task(s, n, branch) for n in tasks}
+def refresh_plan(s, tasks, branch, *, inspect_blocked=False):
+    return {str(n): task(s, n, branch, inspect_blocked=inspect_blocked) for n in tasks}
 
 
 def live_case(case, plans):
@@ -471,7 +471,7 @@ def advance(s, args):
     elif action == "replan":
         require(s["tasks"] and args.owner_confirmed, "Confirm revised QA scope for active work")
         owner = approval.identity(gate, repo, branch)
-        s.setdefault("qa_plan", {}).update(refresh_plan(s, s["tasks"], branch))
+        s.setdefault("qa_plan", {}).update(refresh_plan(s, s["tasks"], branch, inspect_blocked=True))
         imported = []
         if args.import_carry:
             # Backfill only completed work. This grants no waiver and schedules no code.
@@ -637,7 +637,8 @@ def run(args, *, retro_votes=None):
             require(args.action == "status", "Run start first")
             return {"phase": "unstarted", "next": "Run start"}
         elif args.action == "plan-check":
-            return dict(proposed=refresh_plan(s, args.tasks, s["branch"]), carry=s.get("carry", []))
+            return dict(proposed=refresh_plan(s, args.tasks, s["branch"], inspect_blocked=True),
+                        carry=s.get("carry", []))
         elif args.action == "verdict":
             require(args.task in s["tasks"] and re.fullmatch("[0-9a-f]{40}", args.sha), "Expected active task and full SHA")
             task(s, args.task, s["branch"], ready=True)
