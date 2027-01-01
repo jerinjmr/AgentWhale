@@ -18,17 +18,17 @@ The PM proposes these and the owner approves them.
 
 The Architect proposes these and the owner approves them. Write "none" where one does not apply.
 
-- Type of project (web app, API, mobile app, CLI, library, data pipeline): TBD
-- Language, framework, database: TBD
-- Environments and hosting, or package registry: TBD
-- Install: TBD
-- Run locally: TBD
-- Test: TBD
-- End-to-end test: TBD
-- Lint and type check: TBD
-- Deploy or publish: TBD
-- Roll back: TBD
-- Reference feature to copy: TBD (set once the first complete feature is merged)
+- Type of project (web app, API, mobile app, CLI, library, data pipeline): Python CLI and four generated client plugins
+- Language, framework, database: Python 3.11+ standard library, local JSON checkpoints and SQLite worker journal
+- Environments and hosting, or package registry: Local Git checkout and GitHub Actions on Ubuntu with Python 3.11
+- Install: Follow docs/clients.md for the selected client. Development requires Python, Git and gh for GitHub operations.
+- Run locally: python tools/package.py to validate and build the plugins
+- Test: python -m unittest discover -s tests -v
+- End-to-end test: python -m unittest discover -s examples/split-bill -v plus the clean-profile smoke checks in CONTRIBUTING.md
+- Lint and type check: No separate lint or static type job in the current workflow
+- Deploy or publish: Out of scope. Build local ZIPs and review dist/SHA256SUMS.
+- Roll back: Restore the last verified plugin build and check saved state before resuming.
+- Reference feature to copy: Coordinator verification in core/scripts/coordinate.py and tests/test_coordinate.py
 
 ## Domain rules
 
