@@ -651,7 +651,7 @@ class Runner:
         counts = {}
         for row in self.db.execute("""
                 SELECT jobs.payload, count(*) AS launches FROM runs JOIN jobs ON jobs.id=runs.job
-                GROUP BY runs.job"""):
+                WHERE jobs.started IS NOT NULL GROUP BY runs.job"""):
             job = json.loads(row["payload"])
             if (job["repo"], job["issues"][:1]) == (repo, issues):
                 key = self.job_key(job)
