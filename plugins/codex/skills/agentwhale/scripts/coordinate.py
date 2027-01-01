@@ -351,15 +351,23 @@ def route_failure(s, observations):
             s["attempts"] += 1
         if s["attempts"] >= limit:
             s["phase"] = "escalated"
-            return
-        s["phase"] = "fix"
+        else:
+            s["phase"] = "fix"
     elif cause == "infrastructure":
         s["waiting"] = f"Runner operator inspection required. Infrastructure retry limit per task is {retries}."
     else:
         s["waiting"] = f"{ROUTES[cause]} review required for {cause} failure."
     if any(not item["resolved"] for item in history["investigations"].values()):
-        s.update(phase="verification", failure_handoff="investigation",
-                 waiting="Tech Lead investigation required before further work.")
+        if s["phase"] != "escalated":
+            s["phase"] = "verification"
+        hold_investigation(s)
+
+
+def hold_investigation(s):
+    message = "Tech Lead investigation required before further work."
+    if s["phase"] == "escalated":
+        message += " Rejection limit reached. Mark needs-human."
+    s.update(failure_handoff="investigation", waiting=message)
 
 
 def verify(s, branch):
@@ -397,7 +405,7 @@ def verify(s, branch):
     require(not pr["draft"], "Wait for a non-draft PR")
     task(s, s["tasks"][0], branch, ready=True)
     if any(not item["resolved"] for item in s.get("failures", {}).get("investigations", {}).values()):
-        s.update(failure_handoff="investigation", waiting="Tech Lead investigation required before further work.")
+        hold_investigation(s)
         return
     if s["sha"] != sha:
         s.pop("quality", None)
@@ -412,10 +420,13 @@ def verify(s, branch):
     failed = [("case/" + r["case"]["id"], None, None) for r in s["verification"]["cases"]
               if r["case"]["gate"] == "merge" and r["outcome"]["status"] == "failed"]
     if failed or findings:
+        # Include simultaneous CI failures before deciding whether to charge a rejection.
+        # Missing jobs still block merge but carry no failure classification.
+        _, _, failed_ci = gate.ci_results(sha)
         require(pull(number, branch)["head"]["sha"] == sha, "PR changed. Continue again")
         if failed:
             s["reports"]["qa"] = "FAIL"
-        route_failure(s, [*failed, *findings.values()])
+        route_failure(s, [*failed, *findings.values(), *failed_ci])
     elif gaps and s["reports"].get("reviewer", "PASS") == "PASS":
         s["waiting"] = "QA prerequisites outstanding: " + ", ".join(gaps)
         s["reports"].pop("qa", None)

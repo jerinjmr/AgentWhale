@@ -203,6 +203,33 @@ class WorkflowTests(unittest.TestCase):
         self.ci = "success"
         self.assertEqual(self.call("continue")["phase"], "merge")
 
+    def test_mixed_ci_and_report_require_owner(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports("FAIL")
+        self.ci = "failure"
+        folder = Path(".git/agentwhale")
+        folder.mkdir(exist_ok=True)
+        (folder / "automation.toml").write_text('failure_routes = {"ci/test" = "infrastructure/offline"}')
+        state = self.call("implementation 6")
+        self.assertEqual(state["attempts"], 0)
+        self.assertEqual(state["failure_handoff"], "unknown")
+
+    def test_investigation_at_rejection_limit(self):
+        self.plan()
+        self.call("sprint 4")
+        folder = Path(".git/agentwhale")
+        folder.mkdir(exist_ok=True)
+        (folder / "automation.toml").write_text("max_rejections = 3")
+        for i in range(3):
+            self.sha = f"{i+1:040x}"
+            self.reports("FAIL")
+            state = self.call("continue" if i else "implementation 6")
+        self.assertEqual(state["phase"], "escalated")
+        self.assertEqual(state["role"], "tech-lead")
+        self.assertIn("needs-human", state["waiting"])
+        self.assertEqual(self.call("continue")["revision"], state["revision"])
+
     def test_repeated_failure_and_duplicate_heads(self):
         self.plan()
         self.call("sprint 4")

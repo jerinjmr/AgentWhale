@@ -527,6 +527,30 @@ weekly_budget_usd = 1''')
         self.assertEqual(self.execute.call_count, 5)
         self.assertEqual(self.runner.retry_count(self.repo, [4]), 1)
 
+    def test_policy_edit_preserves_retry_count(self):
+        self.bug = True
+        self.execute.side_effect = executor.ProviderLimited()
+        for interval in (90, 91, 92, 93):
+            self.configure(interval_seconds=interval, max_infrastructure_retries=1)
+            self.runner.db.execute("UPDATE cooldowns SET until_time=0")
+            self.tick()
+        self.assertEqual(self.execute.call_count, 2)
+        self.assertEqual(self.runner.retry_count(self.repo, [8]), 1)
+
+    def test_upgrade_recovers_interrupted_job_only_under_equivalent_policy(self):
+        from argparse import Namespace
+        self.bug = True
+        self.tick()
+        legacy = dict(self.runner.cfg)
+        del legacy["max_infrastructure_retries"], legacy["failure_routes"]
+        self.runner.db.execute("UPDATE jobs SET state='interrupted',policy=?", (auto.fingerprint(legacy),))
+        retry = Namespace(action="retry", id=1, reconciled=True)
+        with self.assertRaisesRegex(SystemExit, "Policy changed"):
+            self.runner.authorize(retry, dict(self.runner.cfg, max_infrastructure_retries=5))
+        self.runner.authorize(retry, self.runner.cfg)
+        self.tick()
+        self.assertEqual(self.execute.call_count, 2)
+
     def test_quota_limit_survives_restart(self):
         self.configure(max_infrastructure_retries=1)
         self.bug = True

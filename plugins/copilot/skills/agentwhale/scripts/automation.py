@@ -201,6 +201,13 @@ def fingerprint(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def policy_digest(cfg):
+    # Preserve pre-upgrade authorizations only for the exact default retry policy.
+    if cfg["max_infrastructure_retries"] == 2 and not cfg["failure_routes"]:
+        return fingerprint({k: v for k, v in cfg.items() if k not in ("max_infrastructure_retries", "failure_routes")})
+    return fingerprint(cfg)
+
+
 @contextmanager
 def exclusive(folder):
     # SQLite releases this independent process lock even after a crash.
@@ -293,29 +300,20 @@ class Runner:
             job["paths"] = team.scope(self.cfg, number, bodies[0])
         # Changes to policy invalidate existing approval. Never re-run paid work
         # just because the default branch advanced during the same investigation.
-        key_data = dict(job)
-        if kind == "fix":
-            key_data.pop("diagnosis", None)
-        if kind == "development":
-            key_data.pop("paths")
-        if kind == "triage":
-            key_data.pop("scope")
-        if kind in ("triage", "development", "architecture", "planning", "discovery"):
-            key_data.pop("sha")
-        key = fingerprint(key_data)
+        key = self.job_key(job)
         previous = self.db.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
         if (previous and previous["state"] == "done" and ("stage" in job or kind in ("review", "test"))
-                and previous["policy"] != fingerprint(self.cfg)):
+                and previous["policy"] != policy_digest(self.cfg)):
             self.db.execute("UPDATE jobs SET key=? WHERE id=?", (f"prior-{previous['id']}", previous["id"]))
             previous = None
         if previous and previous["state"] in ("pending", "ready") and (
-                previous["policy"] != fingerprint(self.cfg) or json.loads(previous["payload"]) != job):
+                previous["policy"] != policy_digest(self.cfg) or json.loads(previous["payload"]) != job):
             self.db.execute("UPDATE jobs SET state='stale',key=? WHERE id=?",
                             (f"stale-{previous['id']}", previous["id"]))
         self.live.add(key)
         state = "pending" if mode == "supervised" else "ready"
         result = self.db.execute("INSERT OR IGNORE INTO jobs(key,payload,policy,state) VALUES(?,?,?,?)",
-                                 (key, json.dumps(job), fingerprint(self.cfg), state))
+                                 (key, json.dumps(job), policy_digest(self.cfg), state))
         if result.rowcount:
             self.notify(f"job {result.lastrowid}", f"{kind} {issues} {state}")
 
@@ -348,7 +346,7 @@ class Runner:
             if proof != s["quality"]:
                 raise ValueError("Quality evidence changed before merge")
 
-        return delivery.attempt(self, s, fingerprint(self.cfg), recheck)
+        return delivery.attempt(self, s, policy_digest(self.cfg), recheck)
 
     def observe(self, s):
         """Reconcile state before dispatch. A GitHub review is never a merge."""
@@ -633,21 +631,44 @@ class Runner:
         if sha != job["sha"]:
             raise ValueError("Commit changed")
 
-    def exhausted(self, row, cfg):
-        """Count reservations beyond each job's initial run, across heads and roles."""
-        job = json.loads(row["payload"])
-        if row["started"] is None:
-            return False
-        return self.retry_count(job["repo"], job["issues"][:1]) >= cfg["max_infrastructure_retries"]
+    @staticmethod
+    def job_key(job):
+        kind = job["kind"]
+        key_data = dict(job)
+        if kind == "fix":
+            key_data.pop("diagnosis", None)
+        if kind == "development":
+            key_data.pop("paths")
+        if kind == "triage":
+            key_data.pop("scope")
+        if kind in ("triage", "development", "architecture", "planning", "discovery"):
+            key_data.pop("sha")
+        return fingerprint(key_data)
 
-    def retry_count(self, repo, issues):
-        used = 0
-        for payload, retries in self.db.execute("""
-                SELECT jobs.payload, count(*) - 1 FROM runs JOIN jobs ON jobs.id=runs.job
-                GROUP BY runs.job HAVING count(*) > 1"""):
-            other = json.loads(payload)
-            if (other["repo"], other["issues"][:1]) == (repo, issues):
-                used += retries
+    def launches(self, repo, issues):
+        # Replacement rows receive fresh approval IDs. Attribute their reservations
+        # to the same logical job even when a policy edit renamed the old row.
+        counts = {}
+        for row in self.db.execute("""
+                SELECT jobs.payload, count(*) AS launches FROM runs JOIN jobs ON jobs.id=runs.job
+                GROUP BY runs.job"""):
+            job = json.loads(row["payload"])
+            if (job["repo"], job["issues"][:1]) == (repo, issues):
+                key = self.job_key(job)
+                counts[key] = counts.get(key, 0) + row["launches"]
+        return counts
+
+    def exhausted(self, row, cfg):
+        job = json.loads(row["payload"])
+        repo, issues = job["repo"], job["issues"][:1]
+        counts = self.launches(repo, issues)
+        return (self.job_key(job) in counts and
+                self.retry_count(repo, issues, counts) >= cfg["max_infrastructure_retries"])
+
+    def retry_count(self, repo, issues, counts=None):
+        if counts is None:
+            counts = self.launches(repo, issues)
+        used = sum(count - 1 for count in counts.values())
         if issues:
             used += self.db.execute("SELECT count(*) FROM ci_reservations WHERE repo=? AND task=?",
                                     (repo, issues[0])).fetchone()[0]
@@ -679,7 +700,7 @@ class Runner:
         states = ("pending",) if args.action == "allow" else ("failed", "interrupted")
         flow.require(row and row["state"] in states, "Ineligible job")
         flow.require(args.action == "allow" or args.reconciled, "Inspect remote effects before retry")
-        flow.require(row["policy"] == fingerprint(cfg), "Policy changed. Reconcile first")
+        flow.require(row["policy"] == policy_digest(cfg), "Policy changed. Reconcile first")
         flow.require(not self.exhausted(row, cfg), "Infrastructure retry limit reached")
         role = json.loads(row["payload"])["role"]
         new = "ready" if args.action == "allow" or cfg["roles"][role]["mode"] == "autonomous" else "pending"
@@ -698,7 +719,7 @@ class Runner:
             first, spare = [], []
             shares = dict.fromkeys(executor.ROLES, 0)
             for row in ready:
-                if row["key"] not in self.live or row["policy"] != fingerprint(self.cfg):
+                if row["key"] not in self.live or row["policy"] != policy_digest(self.cfg):
                     continue
                 role = json.loads(row["payload"])["role"]
                 shares[role] += 1

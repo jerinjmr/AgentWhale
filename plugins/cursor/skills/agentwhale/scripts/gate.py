@@ -34,7 +34,7 @@ class PendingCI(SystemExit):
     """One or more checks are missing or inconclusive."""
 
 
-def verify_ci(sha, required):
+def ci_results(sha):
     checks = pages(f"commits/{sha}/check-runs?per_page=100", "check_runs")
     statuses = pages(f"commits/{sha}/statuses?per_page=100")
     latest = {}
@@ -53,6 +53,11 @@ def verify_ci(sha, required):
             failures.append(run["name"])
         elif run["app"]["slug"] == "github-actions":
             passed.add(run["name"])
+    return passed, failures, observations
+
+
+def verify_ci(sha, required):
+    passed, failures, observations = ci_results(sha)
     if not required or failures or set(required) - passed:
         message = (f"CI blocked. Missing successful Actions jobs: {sorted(set(required)-passed)}. "
                    f"Unsuccessful or pending: {failures}")
