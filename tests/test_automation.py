@@ -447,6 +447,110 @@ weekly_budget_usd = 1''')
             with self.assertRaises(ValueError):
                 auto.settings(self.runner.file)
 
+    def test_allow_while_background_worker_holds_poll_lock(self):
+        self.configure(mode="supervised")
+        self.bug = True
+        self.tick()
+        with auto.exclusive(self.runner.folder), patch.object(sys, "argv", ["automation.py", "allow", "1"]):
+            auto.main()
+        self.tick()
+        self.execute.assert_called_once()
+
+    def test_operator_retry_reservations(self):
+        self.plan()
+        self.call("sprint 4")
+        self.runner.file.write_text(self.runner.file.read_text().replace(
+            "failure_routes = {}", 'failure_routes = {"ci/test" = "infrastructure/outage"}'))
+        self.pr = True
+        self.reports()
+        self.ci = "failure"
+        self.enterContext(patch.object(auto.flow.approval, "identity", return_value="owner"))
+        state = self.tick()
+        self.runner.reserve_ci(state["revision"])
+        with self.assertRaisesRegex(SystemExit, "Already reserved"):
+            self.runner.reserve_ci(state["revision"])
+        self.sha = "e" * 40
+        self.reports()
+        state = self.tick()
+        self.runner.reserve_ci(state["revision"])
+        with self.assertRaisesRegex(SystemExit, "retry limit"):
+            self.runner.reserve_ci(state["revision"])
+        self.ci = "success"
+        with self.assertRaisesRegex(SystemExit, "Failure changed"):
+            self.runner.reserve_ci(state["revision"])
+        self.assertEqual(self.tick()["phase"], "merge")
+        self.assertEqual(auto.status()["attempts"], 0)
+        self.execute.assert_not_called()
+
+    def test_supervised_retry_and_interruption(self):
+        from argparse import Namespace
+        self.configure(mode="supervised", max_infrastructure_retries=1)
+        self.bug = True
+        self.tick()
+        allow = Namespace(action="allow", id=1)
+        retry = Namespace(action="retry", id=1, reconciled=False)
+        self.runner.authorize(allow, self.runner.cfg)
+        self.tick()
+        # A crash after remote success and before the local acknowledgement.
+        self.runner.db.execute("UPDATE jobs SET state='running'")
+        self.tick()
+        self.tick()
+        self.execute.assert_called_once()
+        with self.assertRaisesRegex(SystemExit, "Inspect"):
+            self.runner.authorize(retry, self.runner.cfg)
+        retry.reconciled = True
+        self.runner.authorize(retry, self.runner.cfg)
+        self.tick()
+        self.execute.assert_called_once()
+        self.runner.authorize(allow, self.runner.cfg)
+        self.tick()
+        self.assertEqual(self.execute.call_count, 2)
+        for command, state in [(retry, "interrupted"), (allow, "pending")]:
+            self.runner.db.execute("UPDATE jobs SET state=?", (state,))
+            with self.assertRaisesRegex(SystemExit, "retry limit"):
+                self.runner.authorize(command, self.runner.cfg)
+
+    def test_multiple_jobs_share_retries_across_heads(self):
+        self.plan()
+        self.call("sprint 4")
+        self.pr = True
+        self.configure(max_infrastructure_retries=1)
+        self.execute.side_effect = executor.ProviderLimited()
+        for _ in range(3):
+            self.runner.db.execute("UPDATE cooldowns SET until_time=0")
+            self.tick()
+        self.assertEqual(self.execute.call_count, 3)  # two roles plus one shared retry
+        self.sha = "d" * 40
+        for _ in range(2):
+            self.runner.db.execute("UPDATE cooldowns SET until_time=0")
+            self.tick()
+        self.assertEqual(self.execute.call_count, 5)
+        self.assertEqual(self.runner.retry_count(self.repo, [4]), 1)
+
+    def test_quota_limit_survives_restart(self):
+        self.configure(max_infrastructure_retries=1)
+        self.bug = True
+        self.execute.side_effect = executor.ProviderLimited()
+        self.tick()
+        self.runner = auto.Runner(self.runner.folder)
+        self.addCleanup(self.runner.db.close)
+        for _ in range(3):
+            self.runner.db.execute("UPDATE cooldowns SET until_time=0")
+            self.tick()
+        self.assertEqual(self.execute.call_count, 2)
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "exhausted")
+
+    def test_infrastructure_retry_configuration(self):
+        for invalid in (True, -1, 1.5):
+            self.configure(max_infrastructure_retries=invalid)
+            with self.assertRaises(ValueError):
+                auto.settings(self.runner.file)
+        self.configure(max_infrastructure_retries=0)
+        self.bug = True
+        self.execute.side_effect = executor.ProviderLimited()
+        self.tick()
+        self.assertEqual(self.runner.dashboard()["jobs"][0]["state"], "exhausted")
+
     def test_quota_waits_and_resumes_only_live_job(self):
         self.bug = True
         self.execute.side_effect = [executor.ProviderLimited(), executor.ProviderLimited(), "done"]
@@ -541,6 +645,21 @@ class AdapterTests(unittest.TestCase):
                                              "timeout_seconds": 10})
             self.assertEqual(out.strip(), "17")
             self.assertTrue((repo / ".git").is_dir())
+
+    def test_worker_prose_cannot_route_a_failure(self):
+        for route in (None, "code/assertion", "test/bad signature"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as folder:
+                work = Path(folder)
+                job = dict(role="reviewer", kind="review")
+                cfg = dict(providers={"reviewer": "codex"}, models={}, reserve_usd="1",
+                           timeout_seconds=10, publish_pr_work=False)
+                response = dict(verdict="FAIL", summary="Failure: code/untrusted", failure=route)
+                with (patch.object(executor, "snapshot", return_value=contextlib.nullcontext((work, work))),
+                      patch.object(executor, "context", return_value={}),
+                      patch.object(executor, "invoke", return_value=json.dumps(response))):
+                    output = executor.execute(job, cfg, self.fail, lambda: None)
+                expected = "Failure: code/assertion" if route == "code/assertion" else "Unclassified finding"
+                self.assertEqual(output.splitlines()[1], expected)
 
     def test_publication_uses_pinned_sha_and_no_merge(self):
         job = dict(role="reviewer", pr=14, sha="a" * 40)

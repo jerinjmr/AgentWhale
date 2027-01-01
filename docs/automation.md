@@ -121,6 +121,25 @@ For example, choose `dev = "codex"`, `reviewer = "claude"` and `qa = "copilot"`.
 
 New setups use `budget_mode = "provider"` and `max_runs_per_week = 0`. Enabled jobs use the provider's limits without a mandatory dollar ledger or weekly job cap. Your CLI credentials and provider settings determine billing. Check the active login before enabling background work. API credentials or extra usage can still incur charges.
 
+### Route a failure
+
+A failed CI job alone leaves the task waiting for classification. In the trusted local automation.toml, use an exact GitHub Actions job name or functional case ID only when its failure has one known meaning. For example, the following top-level settings map a dedicated health check and a fixture check.
+
+```toml
+max_infrastructure_retries = 2
+failure_routes = { "ci/runner-health" = "infrastructure/offline", "case/SEED" = "test/fixture" }
+```
+
+A negative report from the verified reviewer or QA account for the current commit can include `Failure: code/assertion` on its second line. Use one stable error code of up to 64 letters, digits, periods, underscores or hyphens. Code goes to Dev, test to QA, requirement to PM, design to Architect and infrastructure to the runner operator. Missing or conflicting classifications need owner inspection. A pending check stays pending.
+
+Only code consumes a rejection, at most once per head. The third distinct commit with the same task, check, cause and error code holds work for a Tech Lead investigation. After the owner accepts the investigation, run the installed coordinator with `resolve-failure --at R --owner-confirmed` using the current revision. Continue to refresh evidence. This preserves all counts.
+
+### Retry safely
+
+Upgrades preserve saved attempts. Existing settings default to no mappings and two extra infrastructure attempts per task. Set the limit to zero to disable retries. AgentWhale counts repeat launches in the local job journal across roles, restarts and commits. The initial run of each new job still requires its normal permissions and budget. Check the provider before confirming a retry. An interrupted job stays stopped until you reconcile the actual outcome. Never retry a completed or ambiguous write.
+
+For an operator-managed CI rerun, stop any background watcher and inspect the provider, spending limits and permissions first. With owner confirmation, run the installed automation helper with `reserve-ci --at R --owner-confirmed`. This records one reservation against the same allowance for the current failure. It requires a configured account and never starts an external job. The operator runs the check separately. A duplicate reservation is refused, including after a crash. Refresh with the coordinator after the provider reports a new result. Direct actions outside AgentWhale are outside its accounting.
+
 For a recognized usage-limit rejection before edits or publication, the worker pauses that provider for 15 minutes. Repeated limits double the wait up to six hours. Other providers remain available. The dashboard shows the next attempt time, not the provider's actual reset. Autonomous jobs retry on a later poll only if still relevant. Supervised jobs require approval again. Other failures and ambiguous writes require inspection.
 
 **Optional controls.** A positive `max_runs_per_week` caps launches in this repository. Set `budget_mode = "ledger"` and use [budget.py](operations.md) to set a shared weekly dollar allocation. Older settings without `budget_mode` keep ledger enforcement and their existing run cap. Opt in to provider mode explicitly on upgrade. Per-role dollar caps remain optional in both modes. Only budgeted launches use `reserve_usd` and the Claude per-call budget flag. Reservations are estimates and include failed attempts.
@@ -135,7 +154,7 @@ Run `automation background` from the trusted checkout, then check `automation st
 | `stop` | Stop future polls. In-flight processes may finish. The coordinator's `pause` also blocks new dispatches until you request `continue`. |
 | `status` | Check the local poll lock, stop request and dashboard timestamp. |
 | `policy` | Inspect GitHub identity, required signers, risk policy, quality gates and retrospective mode. |
-| `retry 7` | After inspecting remote effects, requeue a failed or interrupted job under the same policy. Supervised retries need fresh approval. |
+| `retry 7 --reconciled` | After inspecting remote effects, requeue a failed or interrupted job under the same policy. Supervised retries need fresh approval. |
 
 Restart the worker after a crash. It marks unfinished jobs interrupted and reconciles GitHub before dispatch. Check branches and PRs before retrying a partial push. Jobs with stale inputs cannot run. A changed configuration may require manual completion of an old job. Keep the local dashboard and logs private.
 

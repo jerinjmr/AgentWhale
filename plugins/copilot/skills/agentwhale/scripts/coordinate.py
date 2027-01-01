@@ -5,6 +5,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 import tomllib
 from contextlib import closing
 from pathlib import Path
@@ -255,7 +256,7 @@ def refreshed(s):
     return current
 
 
-def evidence(number, sha):
+def evidence(number, sha, findings=None):
     """Use the latest matching report by the active GitHub account per role."""
     actor = gate.gh("api", "user")["login"]
     results = {}
@@ -271,6 +272,15 @@ def evidence(number, sha):
             if match:
                 if match[1] != "MERGE VERIFIED" or role == "qa":
                     results[role] = "PASS" if match[1] == "MERGE VERIFIED" else match[1]
+                    if findings is not None:
+                        # Only authenticated, head-bound reports with an exact second line qualify.
+                        findings.pop(role, None)
+                        if results[role] != "PASS":
+                            lines = report["body"].splitlines()
+                            route = None
+                            if len(lines) > 1 and lines[1].startswith("Failure: "):
+                                route = lines[1].removeprefix("Failure: ")
+                            findings[role] = ("report/" + role, report.get("id"), route)
     return results
 
 
@@ -280,13 +290,76 @@ def rejection_limit(value):
     return value
 
 
-def reject(s):
-    # Interactive sessions and the polling worker share the owner's local limit.
-    folder = Path(git("rev-parse", "--git-common-dir")).resolve() / "agentwhale"
-    settings = tomllib.loads(rules.optional(folder / "automation.toml") or "")
+ROUTES = {"code": "dev", "test": "qa", "design": "architect", "requirement": "pm",
+          "infrastructure": None, "unknown": None}
+
+
+def valid_route(value):
+    return isinstance(value, str) and re.fullmatch(
+        r"(code|test|design|requirement|infrastructure)/[a-zA-Z0-9_.-]{1,64}", value)
+
+
+def failure_policy(settings):
+    limit = settings.get("max_infrastructure_retries", 2)
+    if type(limit) is not int or limit < 0:
+        raise ValueError("Expected nonnegative integer max_infrastructure_retries")
+    routes = settings.get("failure_routes", {})
+    if not isinstance(routes, dict) or not all(valid_route(v) for v in routes.values()):
+        raise ValueError("Expected failure_routes mapping checks to cause/signature")
+    return limit, routes
+
+
+def route_failure(s, observations):
+    settings = tomllib.loads(rules.optional(folder_path() / "agentwhale/automation.toml") or "")
     limit = rejection_limit(settings.get("max_rejections", MAX_REJECTIONS))
-    s["attempts"] += 1
-    s["phase"] = "escalated" if s["attempts"] >= limit else "fix"
+    retries, routes = failure_policy(settings)
+    task_id, sha = s["tasks"][0], s["sha"]
+    history = s.setdefault("failures", dict(version=1, task=task_id, groups={}, events={},
+                                            investigations={}, rejected=[]))
+    causes = set()
+    keys = []
+    for check, event, finding in observations:
+        configured = routes.get(check) if check.startswith(("ci/", "case/", "report/")) else None
+        route = finding or configured
+        if not valid_route(route) or (configured and route != configured):
+            causes.add("unknown")
+            continue
+        cause, signature = route.split("/")
+        causes.add(cause)
+        # Do not persist arbitrary provider text, check names or diagnostic payloads.
+        key = approval.digest([task_id, check, cause, signature])
+        source = approval.digest([check, event if event is not None else sha])
+        if history["events"].get(source, sha) != sha:
+            causes.add("unknown")
+        keys.append((key, source))
+    cause = next(iter(causes)) if len(causes) == 1 else "unknown"
+    s["failure_handoff"] = cause
+    if cause == "unknown":
+        s["waiting"] = "Owner classification required for missing, stale or conflicting failure evidence."
+        return
+    for key, source in keys:
+        history["events"][source] = sha
+        heads = history["groups"].setdefault(key, {})
+        heads.setdefault(sha, dict(at=int(time.time()), event=source, cause=cause))
+        if len(heads) == 3:
+            history["investigations"].setdefault(key, dict(sha=sha, resolved=False))
+    history["current"] = approval.digest(sorted(set(keys)))
+    if cause == "code":
+        s.pop("failure_handoff", None)
+        if sha not in history["rejected"] and s["attempts"] < limit:
+            history["rejected"].append(sha)
+            s["attempts"] += 1
+        if s["attempts"] >= limit:
+            s["phase"] = "escalated"
+            return
+        s["phase"] = "fix"
+    elif cause == "infrastructure":
+        s["waiting"] = f"Runner operator inspection required. Infrastructure retry limit per task is {retries}."
+    else:
+        s["waiting"] = f"{ROUTES[cause]} review required for {cause} failure."
+    if any(not item["resolved"] for item in history["investigations"].values()):
+        s.update(phase="verification", failure_handoff="investigation",
+                 waiting="Tech Lead investigation required before further work.")
 
 
 def verify(s, branch):
@@ -312,6 +385,8 @@ def verify(s, branch):
                                                  reports=s["reports"], ci="PASS", quality=s.pop("quality", {}),
                                                  url=url, attempts=s["attempts"],
                                                  merge_commit=pr.get("merge_commit_sha"), regression_jobs=jobs))
+        if "failures" in s:
+            s["verified"][-1]["failures"] = s.pop("failures")
         s["done"].append(s["tasks"].pop(0))
         s.pop("verification", None)
         s.update(phase="assignment" if s["tasks"] else "complete", attempts=0,
@@ -321,34 +396,38 @@ def verify(s, branch):
         return
     require(not pr["draft"], "Wait for a non-draft PR")
     task(s, s["tasks"][0], branch, ready=True)
+    if any(not item["resolved"] for item in s.get("failures", {}).get("investigations", {}).values()):
+        s.update(failure_handoff="investigation", waiting="Tech Lead investigation required before further work.")
+        return
     if s["sha"] != sha:
         s.pop("quality", None)
         s.update(sha=sha, reports={}, phase="verification")
     elif s["phase"] in ("fix", "escalated"):
         return
-    s["reports"] = evidence(number, sha)
+    findings = {}
+    s["reports"] = evidence(number, sha, findings)
     s["phase"] = "verification"
     s["verification"] = functional(s, s["tasks"][0], sha)
     gaps = s["verification"]["merge_blockers"]
-    failed = any(r["case"]["gate"] == "merge" and r["outcome"]["status"] == "failed"
-                 for r in s["verification"]["cases"])
-    if failed:
-        s["reports"]["qa"] = "FAIL"
-        reject(s)
+    failed = [("case/" + r["case"]["id"], None, None) for r in s["verification"]["cases"]
+              if r["case"]["gate"] == "merge" and r["outcome"]["status"] == "failed"]
+    if failed or findings:
+        require(pull(number, branch)["head"]["sha"] == sha, "PR changed. Continue again")
+        if failed:
+            s["reports"]["qa"] = "FAIL"
+        route_failure(s, [*failed, *findings.values()])
     elif gaps and s["reports"].get("reviewer", "PASS") == "PASS":
         s["waiting"] = "QA prerequisites outstanding: " + ", ".join(gaps)
         s["reports"].pop("qa", None)
-    elif any(value != "PASS" for value in s["reports"].values()):
-        reject(s)
     elif len(s["reports"]) == 2:
         try:
             verified = gate.gate("pr", str(number), Path(".agentwhale/checks.json"))
             jobs = quality.regression_jobs()
             if jobs:
                 gate.verify_ci(sha, jobs)
-        except gate.FailedCI:
-            require(pull(number, branch)["head"]["sha"] == sha, "PR changed. Continue again")
-            reject(s)
+        except gate.FailedCI as exc:
+            require(exc.sha == sha == pull(number, branch)["head"]["sha"], "PR changed. Continue again")
+            route_failure(s, exc.observations)
         except gate.PendingCI as exc:
             s["waiting"] = str(exc)
         else:
@@ -415,12 +494,21 @@ def advance(s, args):
         require(action == "continue", "Paused. Only continue can resume work")
         s["paused"] = False
     s.pop("waiting", None)
+    s.pop("failure_handoff", None)
     if action == "continue" and phase == "discovery":
         return
     repo, branch = repository()
     require(s.get("repo", repo) == repo and s.get("branch", branch) == branch,
             "Repository or default branch changed. Check the remote")
     s.update(repo=repo, branch=branch)
+    if action == "resolve-failure":
+        investigations = s.get("failures", {}).get("investigations", {})
+        require(any(not row["resolved"] for row in investigations.values()), "No pending investigation")
+        owner = approval.identity(gate, repo, branch)
+        for row in investigations.values():
+            if not row["resolved"]:
+                row.update(resolved=True, owner=owner)
+        return
     if action == "retro":
         require(phase == "complete" and not s.get("closed") and "sprint_report" not in s,
                 "Backfill only a completed sprint without a report")
@@ -560,6 +648,9 @@ def arguments(argv):
     verdict.add_argument("sha")
     commands.add_parser("rules")
     commands.add_parser("pause")
+    cmd = commands.add_parser("resolve-failure")
+    cmd.add_argument("--at", type=positive, required=True)
+    cmd.add_argument("--owner-confirmed", action="store_true", required=True)
     cmd = commands.add_parser("retro", help="Backfill the last completed legacy sprint")
     cmd.add_argument("--at", type=positive, required=True)
     cmd.add_argument("tasks", type=positive, nargs="+")
@@ -683,6 +774,8 @@ def run(args, *, retro_votes=None):
         s["report_id"] = approval.digest(s["sprint_report"])
     elif s.get("waiting"):
         role = "qa" if s["waiting"].startswith("QA") else None
+        if "failure_handoff" in s:
+            role = "tech-lead" if s["failure_handoff"] == "investigation" else ROUTES[s["failure_handoff"]]
         instruction = str(s["waiting"])
     elif s["phase"] == "verification":
         role = " + ".join(r for r in ("reviewer", "qa") if r not in s["reports"])

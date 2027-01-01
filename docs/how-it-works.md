@@ -17,7 +17,13 @@ flowchart TD
     CI[GitHub Actions] -.-> Gate
     Gate -->|Failure| Route{Tech Lead routes findings}
     Route -->|Code fix| Dev
-    Route -->|Scope, design, tests or retry limit| Help([Specialist and owner review])
+    Route -->|Test| QA
+    Route -->|Requirement| PM
+    Route -->|Design| Arch
+    Route -->|Infrastructure| Operator[Runner operator checks retry allowance]
+    Operator -->|Reconciled rerun| CI
+    Route -->|Third matching head| Lead
+    Route -->|Unknown cause or exhausted limit| Help([Specialist and owner review])
     Gate -->|All pass| Sign[Independent Architect and Tech Lead reviews]
     Sign -->|Changes needed| Route
     Sign -->|Both pass| Risk{Eligible for automatic merge?}
