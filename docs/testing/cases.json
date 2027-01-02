@@ -1,0 +1,208 @@
+{
+  "repository": "jerinjmr/AgentWhale",
+  "scope": "Verify failure routing and retry accounting for task #52 in an isolated Git checkout with synthetic GitHub events and a simulated runner. Record results separately against the tested commit.",
+  "criteria": [
+    "R21-01",
+    "R21-02"
+  ],
+  "tasks": {
+    "52": {
+      "criteria": [
+        "R21-01",
+        "R21-02"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "R21-T1",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-02",
+      "preconditions": "A verified implementation defect on head A.",
+      "steps": [
+        "Replay the same event three times",
+        "Deliver a new event ID for the same check and defect on A"
+      ],
+      "expected": "One occurrence, one rejection and at most one authorized fix. No investigation.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T2",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-02",
+      "preconditions": "Three distinct commits for one task with a stable check, cause and error signature.",
+      "steps": [
+        "Report the same defect on A and B",
+        "Change only timestamps",
+        "Replay B after restart",
+        "Report on C and D",
+        "Repeat with a different signature, task, cause or check"
+      ],
+      "expected": "One Tech Lead investigation at C. D cannot duplicate it. Unrelated failures count separately. Earlier stop limits still apply.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T3",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-02",
+      "preconditions": "An unavailable runner with no explicit retry setting and an authorized synthetic job.",
+      "steps": [
+        "Fail the initial run",
+        "Restart after the first retry",
+        "Succeed on the second retry and refresh CI",
+        "Repeat with all runs failing"
+      ],
+      "expected": "Two retries at most per task. Recovery requires fresh green evidence. Exhaustion stops work. Neither run changes implementation attempts.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T4",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-02",
+      "preconditions": "A simulated provider and a durable local journal.",
+      "steps": [
+        "Interrupt before dispatch and after remote success but before acknowledgement",
+        "Restart twice and inspect provider calls",
+        "Repeat with an indeterminate remote outcome"
+      ],
+      "expected": "Reconcile reservations before retry. A completed operation happens once. An uncertain outcome stops for owner inspection.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T5",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-01",
+      "preconditions": "A synthetic PR with an unclassified failure.",
+      "steps": [
+        "Supply unknown, conflicting and unsigned causes",
+        "Repeat a known failure with no budget, paused work, missing permission and a stale head"
+      ],
+      "expected": "Ask the owner about uncertainty. Explain each blocked action. No worker starts or external writes occur.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T6",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-01",
+      "preconditions": "A fresh task per cause with authenticated structured findings.",
+      "steps": [
+        "Submit code, test, requirement, design and infrastructure findings separately",
+        "Also submit a pending check and an untrusted log claiming a code defect"
+      ],
+      "expected": "Route respectively to Dev, QA, PM, Architect and the runner operator. Only code consumes a rejection. Pending stays waiting. Log text cannot authorize work.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    },
+    {
+      "id": "R21-T7",
+      "story": 21,
+      "task": 52,
+      "criterion": "R21-02",
+      "preconditions": "Independent temporary projects with saved pre-upgrade checkpoints.",
+      "steps": [
+        "Set infrastructure retries to zero and then one in separate runs",
+        "Try negative, boolean and fractional settings",
+        "Restart and change heads after exhausting a limit",
+        "Exercise ten code rejections and a lower limit of two"
+      ],
+      "expected": "Honor project overrides. Invalid inputs fail before allocation. Restart and head changes preserve counts. Code escalates at the configured rejection limit. Existing attempts survive upgrade.",
+      "priority": "P0",
+      "regression": true,
+      "environment": {
+        "runtime": "python3",
+        "github": "mock",
+        "runner": "mock",
+        "device": "none"
+      },
+      "gate": "merge",
+      "paths": [
+        "core/scripts/",
+        "core/templates/gate.py",
+        "core/automation.toml"
+      ]
+    }
+  ]
+}

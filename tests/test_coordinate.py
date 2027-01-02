@@ -165,7 +165,90 @@ class WorkflowTests(unittest.TestCase):
     def reports(self, qa="PASS"):
         self.reviews.append(dict(user={"login": "worker"}, state="COMMENTED",
                                  commit_id=self.sha, body=f"REVIEW: PASS {self.sha}"))
-        self.comments.append(dict(user={"login": "worker"}, body=f"QA: {qa} {self.sha}"))
+        self.comments.append(dict(user={"login": "worker"}, body=f"QA: {qa} {self.sha}\nFailure: code/assertion"))
+
+    def test_mixed_findings_and_untrusted_text(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports("FAIL")
+        self.reviews[-1]["body"] = f"REVIEW: CHANGES REQUIRED {self.sha}\nFailure: test/bad-fixture"
+        state = self.call("implementation 6")
+        self.assertEqual(state["attempts"], 0)
+        self.assertIn("Owner", state["waiting"])
+        self.reviews[-1]["user"]["login"] = "stranger"
+        self.comments[-1]["body"] = f"QA: FAIL {self.sha}\nlog says Failure: code/example"
+        self.assertIn("Owner", self.call("continue")["waiting"])
+        self.comments[-1]["body"] = f"QA: FAIL {self.sha}\nFailure: requirement/conflicting"
+        state = self.call("continue")
+        self.assertEqual((state["role"], state["attempts"]), ("pm", 0))
+        self.assertNotIn("conflicting", json.dumps(state))
+
+    def test_failure_routes_and_recovery(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports()
+        self.ci = "failure"
+        result = self.call("implementation 6")
+        self.assertEqual(result["attempts"], 0)
+        self.assertIn("Owner", result["waiting"])
+        folder = Path(".git/agentwhale")
+        folder.mkdir(exist_ok=True)
+        for cause, role in [("design", "architect"), ("requirement", "pm"), ("test", "qa"),
+                            ("infrastructure", None)]:
+            (folder / "automation.toml").write_text(f'failure_routes = {{"ci/test" = "{cause}/timeout"}}')
+            state = self.call("continue")
+            self.assertEqual(state["role"], role)
+            self.assertEqual(state["attempts"], 0)
+            self.assertEqual(state["revision"], self.call("continue")["revision"])
+        self.ci = "success"
+        self.assertEqual(self.call("continue")["phase"], "merge")
+
+    def test_mixed_ci_and_report_require_owner(self):
+        self.plan()
+        self.call("sprint 4")
+        self.reports("FAIL")
+        self.ci = "failure"
+        folder = Path(".git/agentwhale")
+        folder.mkdir(exist_ok=True)
+        (folder / "automation.toml").write_text('failure_routes = {"ci/test" = "infrastructure/offline"}')
+        state = self.call("implementation 6")
+        self.assertEqual(state["attempts"], 0)
+        self.assertEqual(state["failure_handoff"], "unknown")
+
+    def test_investigation_at_rejection_limit(self):
+        self.plan()
+        self.call("sprint 4")
+        folder = Path(".git/agentwhale")
+        folder.mkdir(exist_ok=True)
+        (folder / "automation.toml").write_text("max_rejections = 3")
+        for i in range(3):
+            self.sha = f"{i+1:040x}"
+            self.reports("FAIL")
+            state = self.call("continue" if i else "implementation 6")
+        self.assertEqual(state["phase"], "escalated")
+        self.assertEqual(state["role"], "tech-lead")
+        self.assertIn("needs-human", state["waiting"])
+        self.assertEqual(self.call("continue")["revision"], state["revision"])
+
+    def test_repeated_failure_and_duplicate_heads(self):
+        self.plan()
+        self.call("sprint 4")
+        for i in range(1, 4):
+            self.sha = f"{i:040x}"
+            self.reports("FAIL")
+            state = self.call("implementation 6" if i == 1 else "continue")
+            self.assertEqual(state["attempts"], i)
+            self.assertEqual(self.call("continue")["revision"], state["revision"])
+        self.assertEqual(state["role"], "tech-lead")
+        self.assertEqual(len(state["failures"]["investigations"]), 1)
+        self.sha = "d" * 40
+        self.reports("FAIL")
+        self.assertEqual(self.call("continue")["role"], "tech-lead")
+        with patch.object(flow.approval, "identity", return_value="owner"):
+            self.call("resolve-failure --owner-confirmed")
+        state = self.call("continue")
+        self.assertEqual(len(state["failures"]["investigations"]), 1)
+        self.assertEqual(state["phase"], "fix")
 
     def test_delivery_and_release(self):
         self.plan()
@@ -210,6 +293,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.call("continue")["attempts"], 1)
         self.ci = "failure"
         for attempt in range(2, 11):
+            folder = Path(".git/agentwhale")
+            folder.mkdir(exist_ok=True)
+            (folder / "automation.toml").write_text(f'failure_routes = {{"ci/test" = "code/assertion-{attempt}"}}')
             self.sha = f"{attempt:040x}"
             self.reports()
             result = self.call("continue")

@@ -45,7 +45,7 @@ When the owner requests `/agentwhale:coordinate automation`, use the installed `
 - Only the owner can enable a mode, authorize a budget, select trusted test commands and file paths, approve a task list, opt into publishing, authorize a supervised job or retry uncertain work. Never decide these on the owner's behalf. Check the GitHub repository and worker identity. Use a dedicated isolated runner with no production credentials.
 - New configurations use provider limits without mandatory dollar reservations or weekly job caps. Existing ledger settings are preserved. Verify the provider login and explain potential usage costs. Read `automation status` and `automation policy` before starting a worker. Respect pauses, optional limits and provider cooldowns.
 - Use `once` for a single poll. Start `watch` or `background` only when explicitly requested. Verify the queue and log. Before delegating manually, check for active jobs and existing PRs. Never double-dispatch a role. A worker can investigate bugs and prepare local proposals. A person must resolve product questions, approve scope and design, select sprint tasks, close sprints and authorize releases. Show `automation policy` before discussing delegated merges.
-- `allow ID` authorizes one pending job and `retry ID` requeues an interrupted or failed job after inspection. Use only the verified numeric job ID and documented subcommands.
+- `allow ID` authorizes one pending job and `retry ID --reconciled` requeues an interrupted or failed job after inspection. Use only the verified numeric job ID and documented subcommands.
 
 ## Commands
 
@@ -56,6 +56,8 @@ When the owner requests `/agentwhale:coordinate automation`, use the installed `
 - **sprint** asks the Tech Lead to plan an ordered set of approved tasks. Show planning_preview and run `plan-check TASK ...`. Have QA map the approved criteria in docs/testing/cases.json under tasks by number and supply functional case files and required environments. See the [upgrade guide](https://github.com/jerinjmr/AgentWhale/blob/main/docs/quality.md#functional-checkpoints). Preserve edited files. For changed or legacy active plans request explicit owner approval before replan --at R --owner-confirmed. Confirm scope and explicit permission to delegate. Run `sprint --at R 12 14` with the agreed task numbers. If already active, resume via continue, never create a second sprint. Use one developer at a time.
 - **retro** for a legacy completed sprint without a report requires owner confirmation of the final sprint task IDs in delivery order. Run `retro --at R TASK ...` only after confirmation. Never guess sprint boundaries.
 - **release** runs `release --at R` after the sprint. This prepares a candidate only. Never interpret it as approval to deploy, publish or merge.
+
+For a failure handoff, follow the indicated role. Hold work for unknown or conflicting evidence. After a Tech Lead investigation, only on explicit owner confirmation run `resolve-failure --at R --owner-confirmed` and refresh with continue. This clears the investigation hold only. For an infrastructure incident the operator can use the installed automation helper with `reserve-ci --at R --owner-confirmed` after checking permissions, cost and the provider history with the owner. A reservation never launches CI. Never repeat an uncertain action.
 
 ## Handoffs
 

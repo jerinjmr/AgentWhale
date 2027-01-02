@@ -24,31 +24,46 @@ def pages(path, key=None):
 class FailedCI(SystemExit):
     """A check has returned an explicit failure."""
 
+    def __init__(self, message, sha=None, observations=()):
+        super().__init__(message)
+        self.sha = sha
+        self.observations = observations
+
 
 class PendingCI(SystemExit):
     """One or more checks are missing or inconclusive."""
 
 
-def verify_ci(sha, required):
+def ci_results(sha):
     checks = pages(f"commits/{sha}/check-runs?per_page=100", "check_runs")
     statuses = pages(f"commits/{sha}/statuses?per_page=100")
     latest = {}
     for status in statuses:  # GitHub returns newest first
-        latest.setdefault(status["context"], status["state"])
+        latest.setdefault(status["context"], status)
     passed = set()
-    failures = [name for name, state in latest.items() if state != "success"]
-    failed = any(state in ("failure", "error") for state in latest.values())
+    failures = [name for name, row in latest.items() if row["state"] != "success"]
+    observations = [("status/" + name, row.get("id"), None) for name, row in latest.items()
+                    if row["state"] in ("failure", "error")]
     for run in checks:
         if run["status"] == "completed" and run["conclusion"] in ("failure", "timed_out"):
-            failed = True
+            # Only Actions checks are eligible for owner-configured routing.
+            source = "ci/" if (run.get("app") or {}).get("slug") == "github-actions" else "external/"
+            observations.append((source + run["name"], run.get("id"), None))
         if run["status"] != "completed" or run["conclusion"] != "success":
             failures.append(run["name"])
         elif run["app"]["slug"] == "github-actions":
             passed.add(run["name"])
+    return passed, failures, observations
+
+
+def verify_ci(sha, required):
+    passed, failures, observations = ci_results(sha)
     if not required or failures or set(required) - passed:
-        error = FailedCI if failed else PendingCI
-        raise error(f"CI blocked. Missing successful Actions jobs: {sorted(set(required)-passed)}. "
-                    f"Unsuccessful or pending: {failures}")
+        message = (f"CI blocked. Missing successful Actions jobs: {sorted(set(required)-passed)}. "
+                   f"Unsuccessful or pending: {failures}")
+        if observations:
+            raise FailedCI(message, sha, observations)
+        raise PendingCI(message)
 
 
 def dependency(number, branch):

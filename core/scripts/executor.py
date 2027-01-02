@@ -157,7 +157,9 @@ def request(job, cfg, evidence):
                   '"after":"replacement"}]}. Use an empty before only for new files. Allowed paths: '
                   + json.dumps(cfg["allowed_paths"]))
     if role in ("reviewer", "qa"):
-        schema = '{"summary":"evidence per criterion and gaps","verdict":"PASS or FAIL"}'
+        schema = ('{"summary":"evidence per criterion and gaps","verdict":"PASS or FAIL",'
+                  '"failure":"cause/stable-code"}. Include the optional failure field only for '
+                  'a verified single cause on FAIL. The supervisor formats the second line.')
     if "stage" in job:
         stage = job["stage"]
         goal = (team.GOALS[stage] + " Act as " + role + ". " + job["assignment"]
@@ -257,6 +259,11 @@ def execute(job, cfg, publish, check):
             if "test_failure" in info:
                 response["verdict"] = "FAIL"
                 summary = info["test_failure"] + "\n" + summary
+            # Reserve the classification line for validated structure, never model prose or test logs.
+            if response["verdict"] == "FAIL":
+                route = response.get("failure")
+                heading = f"Failure: {route}" if flow.valid_route(route) else "Unclassified finding"
+                summary = heading + "\n" + summary
             summary = response["verdict"] + "\n" + summary
         check()
         if cfg["publish_pr_work"] and job["role"] in ("dev", "reviewer", "qa"):
